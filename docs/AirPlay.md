@@ -22,6 +22,11 @@ encoded stream or establish vehicle hardware decoding. See the
    notification card within five seconds. It shows the sender name, requested casting
    type and its effect on the CarPlay picture. Unknown intent is labelled a connection
    request rather than guessed. Expiry or browser disconnection rejects the request.
+   An unanswered mirror prompt from an identified sender can be shown again on a
+   new control connection. Explicit rejection retains the 30-second cooldown.
+   If the paired browser is reconnecting when that sender requests mirroring,
+   the receiver waits up to two seconds for its authenticated control channel
+   before asking for approval.
 4. End casting on the iPhone, or use browser Stop for URL video/photos. A still-valid
    CarPlay session returns after the iPhone confirms screen ownership.
 

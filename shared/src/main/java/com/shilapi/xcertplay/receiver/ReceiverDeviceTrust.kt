@@ -32,6 +32,12 @@ class ReceiverDeviceTrust(
                                val browser: String, val expires: Long, val verified: Boolean,
                                val mediaType: String, val sessionGroup: Pair<String, String>?,
                                val waitingConnections: MutableSet<String> = linkedSetOf())
+    private class BrowserWait(val token: String) {
+        val ready = CountDownLatch(1)
+        var cancelled = false
+    }
+
+    private var browserWait: BrowserWait? = null
     private var pending: Request? = null
     private var browser: String? = null
     private var browserSeenAt = Long.MIN_VALUE
@@ -50,6 +56,7 @@ class ReceiverDeviceTrust(
         if (browser != null && browser != session) cancelPending()
         browser = session
         browserSeenAt = nowMillis()
+        browserWait?.ready?.countDown()
     }
 
     @Synchronized fun browserGone(session: String) {
@@ -107,7 +114,7 @@ class ReceiverDeviceTrust(
         }
         val now = nowMillis()
         if (!verified && now < unverifiedDeniedUntil) return Decision.Denied
-        if (deniedUntil[if (verified) persistentFingerprint else fingerprint]?.let { now < it } == true) return Decision.Denied
+        if (listOf(fingerprint, persistentFingerprint).any { (deniedUntil[it] ?: Long.MIN_VALUE) > now }) return Decision.Denied
         val activeBrowser = browser?.takeIf { now - browserSeenAt in 0..BROWSER_LIVE_MILLIS } ?: return Decision.Denied
         pending?.let { return if (it.fingerprint == fingerprint && it.browser == activeBrowser) it.decision else Decision.Denied }
         val name = deviceName.filter { !it.isISOControl() }.trim().take(80).ifEmpty { "AirPlay" }
@@ -126,7 +133,19 @@ class ReceiverDeviceTrust(
     fun authorizeSession(sessionToken: String, publicKey: ByteArray?, deviceName: String,
                          mediaType: String = "unknown", verifiedSessionId: String? = null): Boolean {
         val persistent = fingerprint(publicKey)
-        val (other, decision, waitingRevision) = synchronized(this) {
+        fun requestOrWaitForBrowser(): Pair<Decision, BrowserWait?> {
+            val result = requestSession(sessionToken, publicKey, deviceName, mediaType, verifiedSessionId)
+            val now = nowMillis()
+            val missingBrowser = browser == null || now - browserSeenAt !in 0..BROWSER_LIVE_MILLIS
+            // Hold one identified mirror admission briefly while its paired page reconnects.
+            val reconnect = if (result === Decision.Denied && missingBrowser && browserWait == null &&
+                mediaType == "mirror" && persistent != null && validToken(sessionToken) &&
+                persistent !in deniedUntil && "connection:$sessionToken" !in deniedUntil) {
+                BrowserWait(sessionToken).also { browserWait = it; report("mirror-wait-browser") }
+            } else null
+            return result to reconnect
+        }
+        val (other, initial, waitingRevision) = synchronized(this) {
             expire()
             val existing = pending?.takeIf { persistent != null && it.verified &&
                 it.decision.persistentFingerprint == persistent && it.fingerprint != "connection:$sessionToken" }
@@ -135,8 +154,7 @@ class ReceiverDeviceTrust(
                 if (existing.waitingConnections.size < MAX_CONNECTION_GRANTS)
                     existing.waitingConnections.add("connection:$sessionToken")
             }
-            Triple(existing, if (existing == null)
-                requestSession(sessionToken, publicKey, deviceName, mediaType, verifiedSessionId) else null, revision)
+            Triple(existing, if (existing == null) requestOrWaitForBrowser() else null, revision)
         }
         if (other != null) {
             try {
@@ -146,11 +164,24 @@ class ReceiverDeviceTrust(
                 return false
             }
         }
-        val currentDecision = synchronized(this) {
-            if (waitingRevision != revision) return false
-            decision ?: requestSession(sessionToken, publicKey, deviceName, mediaType, verifiedSessionId)
+        val (decision, wait) = synchronized(this) {
+            if (revision != waitingRevision) return false
+            initial ?: requestOrWaitForBrowser()
         }
-        return await(currentDecision)
+        if (wait == null) return await(decision)
+        val retry = try {
+            if (!wait.ready.await(2, TimeUnit.SECONDS)) return false
+            synchronized(this) {
+                if (revision != waitingRevision || wait.cancelled) return false
+                requestSession(sessionToken, publicKey, deviceName, mediaType, verifiedSessionId)
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return false
+        } finally {
+            synchronized(this) { if (browserWait === wait) browserWait = null }
+        }
+        return await(retry)
     }
 
     private fun await(decision: Decision): Boolean = when (decision) {
@@ -208,13 +239,14 @@ class ReceiverDeviceTrust(
             }
         } else report("rejected")
         request.decision.allowed = allow
-        finish(request)
+        finish(request, rejected = !allow)
         return true
     }
 
     /** Revokes future connections without ending a cast that was already approved. */
     @Synchronized fun forgetAll() {
         revision++
+        cancelBrowserWait()
         cancelPending()
         store.forgetAll()
         deniedUntil.clear()
@@ -226,6 +258,7 @@ class ReceiverDeviceTrust(
     /** A connection-only grant dies with its originating protocol connection. */
     @Synchronized fun endSession(sessionToken: String) {
         val fingerprint = "connection:$sessionToken"
+        if (browserWait?.token == sessionToken) cancelBrowserWait()
         allowedConnections.remove(fingerprint)
         pending?.waitingConnections?.remove(fingerprint)
         sessionGrants.entries.removeIf { entry -> entry.value.remove(fingerprint); entry.value.isEmpty() }
@@ -235,6 +268,7 @@ class ReceiverDeviceTrust(
     /** Retire an ordinary receiver generation while retaining browser presence and saved choices. */
     @Synchronized fun resetSessions() {
         revision++
+        cancelBrowserWait()
         val retired = pending
         pending = null
         retired?.decision?.finished?.countDown()
@@ -244,6 +278,7 @@ class ReceiverDeviceTrust(
 
     @Synchronized fun close() {
         revision++
+        cancelBrowserWait()
         browser = null
         cancelPending()
         allowedConnections.clear()
@@ -257,6 +292,11 @@ class ReceiverDeviceTrust(
             ?.let(::finish)
     }
 
+    private fun cancelBrowserWait() {
+        browserWait?.let { it.cancelled = true; it.ready.countDown() }
+        browserWait = null
+    }
+
     private fun cancelPending() { pending?.let(::finish) }
 
     private fun report(event: String) {
@@ -267,9 +307,13 @@ class ReceiverDeviceTrust(
         runCatching { diagnostic("AirPlay trust: event=$event") }
     }
 
-    private fun finish(request: Request) {
+    private fun finish(request: Request, rejected: Boolean = false) {
         if (!request.decision.allowed) {
-            deniedUntil[if (request.verified) request.decision.persistentFingerprint else request.fingerprint] =
+            // A missed mirror prompt suppresses duplicates on this socket only. A fresh
+            // control connection still needs its own affirmative browser response.
+            val retryOnNewConnection = !rejected && request.verified && request.mediaType == "mirror"
+            if (retryOnNewConnection) report("mirror-prompt-unanswered")
+            deniedUntil[if (request.verified && !retryOnNewConnection) request.decision.persistentFingerprint else request.fingerprint] =
                 nowMillis() + DENIAL_COOLDOWN_MILLIS
             while (deniedUntil.size > MAX_DENIALS) deniedUntil.remove(deniedUntil.keys.first())
             if (!request.verified) unverifiedDeniedUntil = nowMillis() + DENIAL_COOLDOWN_MILLIS

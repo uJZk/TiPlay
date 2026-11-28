@@ -15,6 +15,45 @@ class ReceiverDeviceTrustTest {
     }
     private val key = ByteArray(32) { it.toByte() }
 
+    @Test fun unansweredIdentifiedMirrorCanPromptAgainOnRetryButExplicitRejectionPersists() {
+        var now = 0L
+        val trust = ReceiverDeviceTrust(Memory()) { now }
+        val first = "0123456789abcdef-first"
+        val retry = "0123456789abcdef-retry"
+        trust.browserSeen("browser")
+        val old = trust.requestSession(first, key, "iPhone", "mirror") as ReceiverDeviceTrust.Decision.Pending
+        now += ReceiverDeviceTrust.APPROVAL_MILLIS
+        trust.browserSeen("browser")
+        assertFalse(trust.respond("browser", old.id, true))
+        assertSame(ReceiverDeviceTrust.Decision.Denied, trust.requestSession(first, key, "iPhone", "mirror"))
+        val fresh = trust.requestSession(retry, key, "iPhone", "mirror") as ReceiverDeviceTrust.Decision.Pending
+        assertNotEquals(old.id, fresh.id)
+        assertTrue(trust.respond("browser", fresh.id, false))
+        assertSame(ReceiverDeviceTrust.Decision.Denied, trust.requestSession(first + "2", key, "iPhone", "mirror"))
+    }
+
+    @Test fun reconnectingBrowserMustApproveTheWaitingMirror() {
+        val waiting = CountDownLatch(1)
+        val prompting = CountDownLatch(1)
+        val trust = ReceiverDeviceTrust(Memory(), diagnostic = {
+            if (it.endsWith("mirror-wait-browser")) waiting.countDown()
+            if (it.endsWith("prompt-persistent")) prompting.countDown()
+        })
+        val allowed = AtomicBoolean()
+        val caller = Thread { allowed.set(trust.authorizeSession("0123456789abcdef-retry", key, "iPhone", "mirror")) }
+        caller.start()
+        try {
+            assertTrue(waiting.await(1, TimeUnit.SECONDS))
+            trust.browserSeen("returned")
+            assertTrue(prompting.await(1, TimeUnit.SECONDS))
+            assertFalse(allowed.get())
+            val id = trust.prompt("returned")!!["id"] as String
+            assertTrue(trust.respond("returned", id, true, remember = false))
+            caller.join(1000)
+            assertTrue(allowed.get())
+        } finally { trust.close(); caller.join(3000) }
+    }
+
     @Test fun receiverResetRetainsBrowserRememberedChoicesAndExistingRejectionsButRevokesTemporaryGrants() {
         val store = Memory()
         val remembered = ByteArray(32) { 10 }
