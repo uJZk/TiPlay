@@ -185,6 +185,18 @@ The output is `mobile/build/outputs/apk/release/mobile-release.apk`. Confirm the
 
 Use the version already declared by the build; changing it requires an intentional version-name/code update. Source archives must match the exact build commit and exclude credentials, configuration and build outputs. The [draft uploader](../scripts/publish_release_draft.py) validates the three attachments and checksums, records build commit/runtime provenance, refuses published releases, replaces draft attachments and verifies remote sizes/digests. Review device-validation limits before publishing.
 
+<a id="beta65-release"></a>
+### Beta.65 release
+
+Beta.65 uses version code 107 and browser v133, built from
+`2c5cc4ff0965b8deb828987f820fe793707555ec`. Mirror consent stays available
+for 15 seconds and takes priority when the car browser shows several notices.
+First-attempt mirroring with CarPlay active still requires vehicle verification.
+See the [AirPlay behavior](AirPlay.md#use), [signed build](https://github.com/uJZk/TiPlay/actions/runs/46350434088),
+[Android checks](https://github.com/uJZk/TiPlay/actions/runs/46350433866) and
+[Pages deployment](https://github.com/uJZk/TiPlay/actions/runs/46350433919).
+The [public release](https://github.com/uJZk/TiPlay/releases/tag/v0.2.20-beta.65) APK and source ZIP match the published SHA-256 checksums. The APK has the original signing certificate and the source ZIP identifies the build commit.
+
 <a id="beta64-release"></a>
 ### Beta.64 release
 
