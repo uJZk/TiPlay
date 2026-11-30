@@ -717,6 +717,11 @@ class BrowserLinkServer(
                 val accepted = AirPlayBrowserPlayback.command(id, action, value)
                 airplayDiagnostics.command(id, action, value, accepted)
             }
+            "ap-trust-ui" -> {
+                val state = fields["state"] as? String ?: return
+                if (RawTraffic.enabled && state in setOf("received", "allow-button-reachable", "allow-button-hidden"))
+                    callbacks.log("AirPlay trust UI: state=$state")
+            }
             "ap-trust" -> {
                 val id = fields["id"] as? String ?: return
                 val allow = fields["allow"] as? Boolean ?: return

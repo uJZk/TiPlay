@@ -35,6 +35,18 @@ test('a five-second prompt disappears without granting or sending automatic cons
   assert.equal(f.root.hidden, true, 'an expired ID cannot reopen on a delayed poll');
 });
 
+test('a mirror prompt stays actionable past five seconds up to its original deadline', () => {
+  const f = fixture();
+  const prompt = { id: 'mirror', mediaType: 'mirror', remainingMillis: 15000 };
+  f.notification.update(prompt);
+  f.tick(6000);
+  assert.equal(f.root.hidden, false);
+  f.notification.update(prompt);
+  f.tick(15000);
+  assert.equal(f.root.hidden, true);
+  assert.deepEqual(f.sent, []);
+});
+
 test('polls cannot extend the original deadline and forged durations are bounded', () => {
   const f = fixture();
   f.notification.update({ id: 'first', mediaType: 'video', remainingMillis: 999999 });

@@ -1,6 +1,6 @@
 /** First-use AirPlay consent travels over the existing paired browser control channel. */
 export function createAirPlayTrustNotification(root, send, language = 'en', {
-  now = () => performance.now(), setTimer = setTimeout, clearTimer = clearTimeout,
+  reportPresentation, now = () => performance.now(), setTimer = setTimeout, clearTimer = clearTimeout,
 } = {}) {
   const zh = language === 'zh';
   const heading = root.querySelector('[data-trust-heading]');
@@ -37,9 +37,9 @@ export function createAirPlayTrustNotification(root, send, language = 'en', {
       // Consent is requested only after the receiver knows the media type.
       // Do not show a misleading generic connection prompt for an older host.
       if (!['audio', 'mirror', 'video', 'photo'].includes(prompt.mediaType)) { hide(); return; }
-      const deadline = now() + Math.min(5000, prompt.remainingMillis);
+      const deadline = now() + Math.min(prompt.mediaType === 'mirror' ? 15000 : 5000, prompt.remainingMillis);
       if (current?.id === prompt.id) {
-        // Polling cannot reset the five-second window, including after delayed responses.
+        // Polling cannot reset the original window, including after delayed responses.
         current.deadline = Math.min(current.deadline, deadline);
         clearTimer(timer); timer = setTimer(hide, Math.max(0, current.deadline - now()));
         return;
@@ -76,6 +76,19 @@ export function createAirPlayTrustNotification(root, send, language = 'en', {
       name.textContent = zh ? `来自「${device}」。` : `From “${device}”.`;
       details.textContent = effects[type];
       root.hidden = false;
+      // The notification stack may still be scrolled to an older notice.
+      if (root.parentElement) root.parentElement.scrollTop = 0;
+      if (reportPresentation) {
+        const doc = root.ownerDocument;
+        reportPresentation('received');
+        doc.defaultView.requestAnimationFrame(() => {
+          if (current?.id !== prompt.id || root.hidden) return;
+          const box = once.getBoundingClientRect();
+          const hit = doc.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+          reportPresentation(doc.visibilityState === 'visible' && box.width > 0 && box.height > 0 &&
+            once.contains(hit) ? 'allow-button-reachable' : 'allow-button-hidden');
+        });
+      }
       timer = setTimer(hide, deadline - now());
     },
     clear() { hide(); seen.clear(); },

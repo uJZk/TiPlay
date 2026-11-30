@@ -175,7 +175,6 @@ class AirPlayReceiverService : Service() {
                 override fun audioRemoteExpired() { synchronized(displayLock) { if (active()) player.audioRemoteExpired() } }
                 override fun audioTimelineReset() { synchronized(displayLock) { if (active()) player.audioTimelineReset() } }
                 override fun canRecoverCarPlayMirror(): Boolean = active() &&
-                    com.shilapi.xcertplay.diagnostics.RawTraffic.enabled &&
                     CarPlayBackgroundSession.snapshot()?.controller?.screenBorrowState?.carPlayHasScreen == true
 
                 override fun borrowForMirrorStartup(token: Any): Boolean = synchronized(displayLock) {

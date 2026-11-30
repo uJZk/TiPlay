@@ -22,7 +22,7 @@ class ReceiverDeviceTrustTest {
         val retry = "0123456789abcdef-retry"
         trust.browserSeen("browser")
         val old = trust.requestSession(first, key, "iPhone", "mirror") as ReceiverDeviceTrust.Decision.Pending
-        now += ReceiverDeviceTrust.APPROVAL_MILLIS
+        now += ReceiverDeviceTrust.MIRROR_APPROVAL_MILLIS
         trust.browserSeen("browser")
         assertFalse(trust.respond("browser", old.id, true))
         assertSame(ReceiverDeviceTrust.Decision.Denied, trust.requestSession(first, key, "iPhone", "mirror"))
@@ -30,6 +30,18 @@ class ReceiverDeviceTrustTest {
         assertNotEquals(old.id, fresh.id)
         assertTrue(trust.respond("browser", fresh.id, false))
         assertSame(ReceiverDeviceTrust.Decision.Denied, trust.requestSession(first + "2", key, "iPhone", "mirror"))
+    }
+
+    @Test fun liveMirrorPromptCanBeApprovedAfterFiveSeconds() {
+        var now = 0L
+        val trust = ReceiverDeviceTrust(Memory()) { now }
+        trust.browserSeen("browser")
+        val pending = trust.requestSession("0123456789abcdef-first", key, "iPhone", "mirror") as ReceiverDeviceTrust.Decision.Pending
+        assertEquals(15_000L, trust.prompt("browser")!!["remainingMillis"])
+        now = 6_000L
+        trust.browserSeen("browser")
+        assertEquals(9_000L, trust.prompt("browser")!!["remainingMillis"])
+        assertTrue(trust.respond("browser", pending.id, true, remember = false))
     }
 
     @Test fun reconnectingBrowserMustApproveTheWaitingMirror() {

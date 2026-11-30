@@ -31,7 +31,7 @@ class ReceiverDeviceTrust(
     private data class Request(val decision: Decision.Pending, val fingerprint: String, val name: String,
                                val browser: String, val expires: Long, val verified: Boolean,
                                val mediaType: String, val sessionGroup: Pair<String, String>?,
-                               val waitingConnections: MutableSet<String> = linkedSetOf())
+                               val waitingConnections: MutableSet<String> = linkedSetOf(), var offered: Boolean = false)
     private class BrowserWait(val token: String) {
         val ready = CountDownLatch(1)
         var cancelled = false
@@ -120,7 +120,8 @@ class ReceiverDeviceTrust(
         val name = deviceName.filter { !it.isISOControl() }.trim().take(80).ifEmpty { "AirPlay" }
         report(if (verified) "prompt-persistent" else "prompt-connection")
         return Decision.Pending(UUID.randomUUID().toString(), revision, fingerprint, verified, persistentFingerprint).also {
-            pending = Request(it, fingerprint, name, activeBrowser, now + APPROVAL_MILLIS, verified,
+            val window = if (mediaType == "mirror") MIRROR_APPROVAL_MILLIS else APPROVAL_MILLIS
+            pending = Request(it, fingerprint, name, activeBrowser, now + window, verified,
                 mediaType.takeIf { type -> type in setOf("audio", "mirror", "video", "photo") } ?: "unknown", sessionGroup)
         }
     }
@@ -158,7 +159,7 @@ class ReceiverDeviceTrust(
         }
         if (other != null) {
             try {
-                other.decision.finished.await((other.expires - nowMillis()).coerceIn(0, APPROVAL_MILLIS), TimeUnit.MILLISECONDS)
+                other.decision.finished.await((other.expires - nowMillis()).coerceIn(0, MIRROR_APPROVAL_MILLIS), TimeUnit.MILLISECONDS)
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
                 return false
@@ -190,7 +191,7 @@ class ReceiverDeviceTrust(
         is Decision.Pending -> {
             val remaining = synchronized(this) { pending?.takeIf { it.decision === decision }?.let { it.expires - nowMillis() } ?: 0L }
             try {
-                decision.finished.await(remaining.coerceIn(0, APPROVAL_MILLIS), TimeUnit.MILLISECONDS)
+                decision.finished.await(remaining.coerceIn(0, MIRROR_APPROVAL_MILLIS), TimeUnit.MILLISECONDS)
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             }
@@ -206,9 +207,13 @@ class ReceiverDeviceTrust(
     @Synchronized fun prompt(session: String): Map<String, Any?>? {
         expire()
         val request = pending?.takeIf { it.browser == session } ?: return null
+        if (request.mediaType == "mirror" && !request.offered) {
+            request.offered = true
+            report("mirror-prompt-in-browser-response")
+        }
         return mapOf("id" to request.decision.id, "name" to request.name,
             "verified" to request.verified, "mediaType" to request.mediaType,
-            "remainingMillis" to (request.expires - nowMillis()).coerceIn(0, APPROVAL_MILLIS))
+            "remainingMillis" to (request.expires - nowMillis()).coerceIn(0, MIRROR_APPROVAL_MILLIS))
     }
 
     /** Late, replayed and replaced-browser responses can never establish trust. */
@@ -324,6 +329,7 @@ class ReceiverDeviceTrust(
 
     companion object {
         const val APPROVAL_MILLIS = 5_000L
+        const val MIRROR_APPROVAL_MILLIS = 15_000L
         const val BROWSER_LIVE_MILLIS = 3_000L
         const val DENIAL_COOLDOWN_MILLIS = 30_000L
         private const val MAX_DENIALS = 64

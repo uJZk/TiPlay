@@ -19,7 +19,7 @@ encoded stream or establish vehicle hardware decoding. See the
    between devices, then open the paired [HTTPS browser page](Browser.md).
 2. Select **TiPlay AirPlay** in Screen Mirroring or a compatible app's AirPlay menu.
 3. Choose **Always allow**, **Allow once** or **Reject** in the browser's existing
-   notification card within five seconds. It shows the sender name, requested casting
+   notification card within 15 seconds for mirroring or five seconds for other media. It shows the sender name, requested casting
    type and its effect on the CarPlay picture. Unknown intent is labelled a connection
    request rather than guessed. Expiry or browser disconnection rejects the request.
    An unanswered mirror prompt from an identified sender can be shown again on a
@@ -80,6 +80,10 @@ CarPlay stream on the existing session before the normal guarded reconnect. Stan
 two seconds. Compare CarPlay SETUP and first-frame times to the resource grant, then verify
 another single-tap mirror start after exit. The longer observation can delay recovery by
 six seconds when the sender needs a fresh connection. Physical acceptance remains open.
+
+After beta.64, the bounded, consent-gated startup loan also runs during ordinary use.
+It requires explicit legacy mirror intent, successful control admission, a sender identity
+and CarPlay ownership of the screen. Physical first-attempt recovery still needs verification.
 
 In beta.62, both modes wait two seconds on return. Debug capture
 also enables a single startup experiment when CarPlay reports Controller ownership.
