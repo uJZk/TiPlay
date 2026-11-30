@@ -81,18 +81,17 @@ two seconds. Compare CarPlay SETUP and first-frame times to the resource grant, 
 another single-tap mirror start after exit. The longer observation can delay recovery by
 six seconds when the sender needs a fresh connection. Physical acceptance remains open.
 
-After beta.64, the bounded, consent-gated startup loan also runs during ordinary use.
-It requires explicit legacy mirror intent, successful control admission, a sender identity
-and CarPlay ownership of the screen. Physical first-attempt recovery still needs verification.
+Beta.66 changes RECORD ordering for an identified legacy sender that explicitly requests
+screen mirroring while CarPlay owns the display. The receiver asks for mirror consent,
+requests the CarPlay screen, and waits up to five seconds for confirmed ownership before
+replying 200 to RECORD. Denial returns 403. An unsuccessful screen request returns 453
+and releases its token. A confirmed loan expires after five seconds without video SETUP.
+Typed media admission still applies. Inspect `MIRROR_STARTUP_LOAN state=confirmed-before-record`,
+the RECORD response, stream type 110 SETUP and the first mirror frame on the same connection.
 
-In beta.62, both modes wait two seconds on return. Debug capture
-also enables a single startup experiment when CarPlay reports Controller ownership.
-For explicit unpaired FairPlay mirror intent with a sender identity, a successful RECORD
-starts a two-second grace period. If video SETUP has not arrived, normal mirror consent
-precedes a provisional main-screen loan. Media admission retains its normal checks. An
-unclaimed loan expires in five seconds or ends on teardown. Compare Debug against Standard
-on the same iPhone and look for `MIRROR_STARTUP_LOAN`, ownership confirmation, stream SETUP
-and the first frame. Real-device first-tap behavior remains open.
+The beta.65 vehicle capture showed two first attempts with approval and confirmed screen
+loans *after* RECORD 200 but no video SETUP. Both retries received video SETUP within
+about 15 ms of RECORD 200. First-attempt recovery with the new order needs vehicle validation.
 
 ## Removed first-mirror comparison modes
 

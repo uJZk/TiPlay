@@ -177,13 +177,24 @@ class AirPlayReceiverService : Service() {
                 override fun canRecoverCarPlayMirror(): Boolean = active() &&
                     CarPlayBackgroundSession.snapshot()?.controller?.screenBorrowState?.carPlayHasScreen == true
 
-                override fun borrowForMirrorStartup(token: Any): Boolean = synchronized(displayLock) {
-                    if (!canRecoverCarPlayMirror() || displayOwner != null || TeslaBrowserLink.airPlayActive)
-                        return@synchronized false
-                    displayGeneration++
-                    displayOwner = token
-                    TeslaBrowserLink.pauseCarPlayDisplay(token)
-                    true
+                override fun borrowForMirrorStartup(token: Any): Boolean {
+                    val ready = CountDownLatch(1)
+                    val controller = synchronized(displayLock) {
+                        val current = CarPlayBackgroundSession.snapshot()?.controller ?: return false
+                        if (!active() || current.screenBorrowState?.carPlayHasScreen != true ||
+                            displayOwner != null || TeslaBrowserLink.airPlayActive) return false
+                        displayGeneration++
+                        displayOwner = token
+                        TeslaBrowserLink.pauseCarPlayDisplay(token) { available ->
+                            if (available) ready.countDown()
+                        }
+                        current
+                    }
+                    if (!ready.await(5, TimeUnit.SECONDS)) return false
+                    return synchronized(displayLock) {
+                        active() && displayOwner === token && CarPlayBackgroundSession.snapshot()?.controller === controller &&
+                            controller.screenBorrowState?.confirmedBorrow == true
+                    }
                 }
 
                 override fun returnStartupScreen(token: Any) = synchronized(displayLock) {

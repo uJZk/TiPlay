@@ -109,7 +109,7 @@ class ReceiverMirrorPreparationServerTest {
                 fixture.await("observation-elapsed")
                 assertEquals(0, fixture.loans.size)
                 assertEquals("200", peer.request("RECORD", "/session").path)
-                fixture.await("MIRROR_STARTUP_LOAN state=requested")
+                fixture.await("MIRROR_STARTUP_LOAN state=confirmed-before-record")
                 assertEquals("200", peer.request("RECORD", "/session").path)
                 assertEquals("200", peer.request("TEARDOWN", "/session").path)
                 assertEquals(1, fixture.loans.size)
@@ -124,7 +124,7 @@ class ReceiverMirrorPreparationServerTest {
             fixture.peer().use { peer ->
                 peer.prepare(mirror = true, identified = true)
                 peer.request("RECORD", "/session")
-                fixture.await("MIRROR_STARTUP_LOAN state=requested")
+                fixture.await("MIRROR_STARTUP_LOAN state=confirmed-before-record")
                 fixture.await("MIRROR_STARTUP_LOAN state=expired", 7)
                 assertEquals(fixture.loans.single(), fixture.returns.single())
                 assertEquals("200", peer.request("POST", "/feedback").path)
@@ -137,7 +137,7 @@ class ReceiverMirrorPreparationServerTest {
             fixture.peer().use { peer ->
                 peer.prepare(mirror = true, identified = true)
                 peer.request("RECORD", "/session")
-                fixture.await("MIRROR_STARTUP_LOAN state=requested")
+                fixture.await("MIRROR_STARTUP_LOAN state=confirmed-before-record")
                 val stream = mapOf("type" to 110, "streamConnectionID" to 1234L)
                 assertEquals("200", peer.request("SETUP", "/stream",
                     BplistCodec.encode(mapOf("streams" to listOf(stream)))).path)
@@ -148,11 +148,38 @@ class ReceiverMirrorPreparationServerTest {
         }
     }
 
+    @Test fun recordReplyWaitsForScreenConfirmation() {
+        Fixture(40, experiment = true).use { fixture ->
+            fixture.peer().use { peer ->
+                peer.prepare(mirror = true, identified = true)
+                val grant = java.util.concurrent.CountDownLatch(1)
+                fixture.awaitGrant = { grant.await(2, TimeUnit.SECONDS) }
+                val reply = java.util.concurrent.CompletableFuture.supplyAsync { peer.request("RECORD", "/session").path }
+                fixture.await("test-loan")
+                try {
+                    assertThrows(java.util.concurrent.TimeoutException::class.java) { reply.get(150, TimeUnit.MILLISECONDS) }
+                } finally { grant.countDown() }
+                assertEquals("200", reply.get(2, TimeUnit.SECONDS))
+            }
+        }
+    }
+
+    @Test fun unconfirmedLoanReturnsBusyAndReleasesOnlyItsToken() {
+        Fixture(40, experiment = true).use { fixture ->
+            fixture.awaitGrant = { false }
+            fixture.peer().use { peer ->
+                peer.prepare(mirror = true, identified = true)
+                assertEquals("453", peer.request("RECORD", "/session").path)
+                assertEquals(fixture.loans.single(), fixture.returns.single())
+            }
+        }
+    }
+
     @Test fun stalledMirrorDenialDoesNotBorrowOrRetryOnFeedback() {
         Fixture(40, experiment = true, allow = false).use { fixture ->
             fixture.peer().use { peer ->
                 peer.prepare(mirror = true, identified = true)
-                peer.request("RECORD", "/session")
+                assertEquals("403", peer.request("RECORD", "/session").path)
                 fixture.await("test-consent")
                 peer.request("POST", "/feedback")
                 peer.request("TEARDOWN", "/session")
@@ -177,7 +204,12 @@ class ReceiverMirrorPreparationServerTest {
         val loans = CopyOnWriteArrayList<Any>()
         val returns = CopyOnWriteArrayList<Any>()
         override fun canRecoverCarPlayMirror() = experiment
-        override fun borrowForMirrorStartup(token: Any): Boolean { loans.add(token); return true }
+        var awaitGrant: () -> Boolean = { true }
+        override fun borrowForMirrorStartup(token: Any): Boolean {
+            loans.add(token)
+            logs.add("test-loan")
+            return awaitGrant()
+        }
         override fun returnStartupScreen(token: Any) { if (token in loans) returns.add(token) }
         override fun authorizeDevice(sessionToken: String, identity: ByteArray, deviceName: String,
                                      mediaType: String, verifiedSessionId: String?): Boolean {
@@ -185,7 +217,7 @@ class ReceiverMirrorPreparationServerTest {
             logs.add("test-consent")
             return allow
         }
-        init { receiver.mirrorLoanDelayMillis = 20; receiver.mirrorPreparationObservationMillis = observationMillis; receiver.start() }
+        init { receiver.mirrorPreparationObservationMillis = observationMillis; receiver.start() }
         fun peer() = Peer(receiver.port)
         fun await(marker: String, seconds: Long = 3) {
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds)
