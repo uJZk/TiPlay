@@ -283,7 +283,7 @@ Earlier c1 in the same current process remains without type110 for 388.093
 seconds with NTP388/388, over seven minutes after the last viewport/audio inputs. Per-instance
 accept counters c1→c2→c3 and lifecycle source support one continuing receiver;
 a globally unique runtime token is absent. Viewport config copies and BLE/Bonjour
-refresh do not recreate that server. Its 15-second observation logs only. Simple
+refresh do not recreate that server. The observation timer in that build only logged the missing stream. Simple
 receiver warmup, more waiting/NTP or treating a CarPlay restart as receiver cold
 start cannot explain the sequence. The earlier c1 has Standard TXT, not the
 later raw request/body coverage.

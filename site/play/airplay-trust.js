@@ -1,6 +1,6 @@
 /** First-use AirPlay consent travels over the existing paired browser control channel. */
 export function createAirPlayTrustNotification(root, send, language = 'en', {
-  reportPresentation, now = () => performance.now(), setTimer = setTimeout, clearTimer = clearTimeout,
+  now = () => performance.now(), setTimer = setTimeout, clearTimer = clearTimeout,
 } = {}) {
   const zh = language === 'zh';
   const heading = root.querySelector('[data-trust-heading]');
@@ -78,17 +78,6 @@ export function createAirPlayTrustNotification(root, send, language = 'en', {
       root.hidden = false;
       // The notification stack may still be scrolled to an older notice.
       if (root.parentElement) root.parentElement.scrollTop = 0;
-      if (reportPresentation) {
-        const doc = root.ownerDocument;
-        reportPresentation('received');
-        doc.defaultView.requestAnimationFrame(() => {
-          if (current?.id !== prompt.id || root.hidden) return;
-          const box = once.getBoundingClientRect();
-          const hit = doc.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-          reportPresentation(doc.visibilityState === 'visible' && box.width > 0 && box.height > 0 &&
-            once.contains(hit) ? 'allow-button-reachable' : 'allow-button-hidden');
-        });
-      }
       timer = setTimer(hide, deadline - now());
     },
     clear() { hide(); seen.clear(); },

@@ -268,9 +268,7 @@ mediaTiming = timingFor('carplay');
 document.addEventListener('pointerdown', () => browserAudio.gesture(), { capture: true, passive: true });
 document.addEventListener('keydown', () => browserAudio.gesture(), { capture: true });
 const airplayControls = createAirPlayControls($('stage'), event => outbox?.push(event), lang, { fetchPhone: phoneFetch, credentials: () => ({ code: resourceToken, session }), host: () => link.host });
-const airplayTrust = createAirPlayTrustNotification($('airplay-trust'), event => outbox?.push(event), lang, {
-  reportPresentation: state => { if (status?.debug) outbox?.push({ k: 'ap-trust-ui', state }); },
-});
+const airplayTrust = createAirPlayTrustNotification($('airplay-trust'), event => outbox?.push(event), lang);
 browserAudio.start();
 let movePending = false, moveGeneration = 0, fitRequestedAt = 0, resumeOnShow = false;
 let statsVisible = false;

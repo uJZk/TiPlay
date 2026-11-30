@@ -862,12 +862,6 @@ mirror stream was requested or decoded; event-reader failures are reported separ
 The persistent event connection has no idle-read timeout and closes with its owner;
 two-second command write/acknowledgement limits still apply during quiet video.
 
-`MIRROR_PREPARATION` records `awaiting-stream-observation`, `observation-elapsed`
-after 15 seconds, and `ended` with its reason. `observation`, `elapsedMs`,
-`afterObservation` and `combinedInfo` identify its scope. Expiry is an observation,
-not a stream failure: control/event/audio remain open for later SETUP. No mirror AU
-means `forceKeyFrame` has not been exercised, even with working feedback.
-
 `MIRROR_KEYFRAME` records `sent`, `acknowledged`, `rejected`, `timeout` or `failure`.
 Command sends/replies/timeouts include the request's `cseq`; replies also record RTSP `status`.
 `responseCSeq=absent` identifies a final reply associated with the current single

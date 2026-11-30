@@ -190,7 +190,7 @@ Use the version already declared by the build; changing it requires an intention
 
 Beta.66 uses Android version code 108 and browser v133. For the identified legacy
 mirror path, consent and confirmed CarPlay screen ownership precede RECORD success.
-[AirPlay](AirPlay.md) describes the timeout behavior and pending first-attempt vehicle test.
+[AirPlay](AirPlay.md) describes the timeout behavior and the successful first-attempt vehicle retest reported by the user on November 30, 2026.
 The [signed build](https://github.com/uJZk/TiPlay/actions/runs/46363631512),
 [Android checks](https://github.com/uJZk/TiPlay/actions/runs/46363630423) and
 [Pages workflow](https://github.com/uJZk/TiPlay/actions/runs/46363630430)

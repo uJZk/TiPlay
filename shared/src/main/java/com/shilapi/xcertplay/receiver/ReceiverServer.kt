@@ -86,7 +86,6 @@ class ReceiverServer(@Volatile private var config: ReceiverConfig, private val l
     private val sockets = ConcurrentHashMap.newKeySet<Socket>()
     private val slots = Semaphore(12)
     internal var reverseStagingTimeoutMillis = 60_000L
-    internal var mirrorPreparationObservationMillis = 15_000L
     private val ownership = Any()
     val dacpDiscovery = ReceiverDacpDiscovery(::refreshAudioControls)
     private val remoteCommands = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue<Runnable>(8)) {
@@ -464,8 +463,6 @@ class ReceiverServer(@Volatile private var config: ReceiverConfig, private val l
         private var eventServer: ServerSocket? = null
         private var eventSocket: Socket? = null
         private val mirrorRecovery = ReceiverMirrorRecovery(log = { listener.log("c=$diagnosticId $it") })
-        private val mirrorControlPreparation = ReceiverMirrorPreparation(maintenance,
-            mirrorPreparationObservationMillis, log = { listener.log("c=$diagnosticId $it") })
         private var handshake: ByteArray? = null
         private var key: ByteArray? = null
         private var mirror: ReceiverMirrorStream? = null
@@ -622,7 +619,6 @@ class ReceiverServer(@Volatile private var config: ReceiverConfig, private val l
             synchronized(ownership) { attachReverse() }
             diagnostics.stage(diagnosticId, ReceiverProtocolDiagnostics.Stage.CLOSE)
             events.shutdownNow()
-            mirrorControlPreparation.close()
             mirrorRecovery.close()
             runCatching { socket.close() }
             runCatching { eventServer?.close() }; eventServer = null
@@ -787,11 +783,6 @@ class ReceiverServer(@Volatile private var config: ReceiverConfig, private val l
             val bytes = RtspMessage.buildResponse(request, response)
             output.write(controlCipher?.encrypt(bytes) ?: bytes)
             output.flush()
-            if (RawTraffic.enabled && controlCipher == null && handshake != null &&
-                (request.method == "SETUP" || request.method == "RECORD" ||
-                    (request.method == "GET" && request.path.substringBefore('?') == "/info"))) {
-                RawTraffic.record("iphone/ReceiverServer/${socket.remoteSocketAddress}/${socket.localPort}/startup-response", bytes)
-            }
         }
 
         private fun eventPort(): Int {
@@ -922,7 +913,6 @@ class ReceiverServer(@Volatile private var config: ReceiverConfig, private val l
 
         fun closeMedia() {
             cancelStartupLoan()
-            mirrorControlPreparation.end(ReceiverMirrorPreparation.End.MEDIA_RESET)
             retireRemote()
             audioProgress = null; audioSampleRate = 0; currentAudioSample = null
             audioTitle = null
@@ -1142,7 +1132,6 @@ class ReceiverServer(@Volatile private var config: ReceiverConfig, private val l
                 request.method == "TEARDOWN" -> {
                     synchronized(ownership) {
                         val types = receiverTeardownTypes(request.body)
-                        if (types == null || 110 in types) mirrorControlPreparation.end(ReceiverMirrorPreparation.End.TEARDOWN)
                         if (types == null) {
                             closeMedia()
                         } else {
@@ -1186,7 +1175,6 @@ class ReceiverServer(@Volatile private var config: ReceiverConfig, private val l
                         if ((owner != null && owner !== this && !sameVerifiedPeer(owner!!)) ||
                             (playbackPeer != null && (playbackPeer != peer || playbackId != id ||
                                 (playbackConnection !== this && playbackConnection?.let { !sameVerifiedPeer(it) } == true)))) return busy()
-                        mirrorControlPreparation.end(ReceiverMirrorPreparation.End.OTHER_MEDIA)
                         owner?.closeMedia(); owner = null
                         mirrorPreparation = null
                         resources.clear()
@@ -1212,7 +1200,6 @@ class ReceiverServer(@Volatile private var config: ReceiverConfig, private val l
                             request.headers["x-apple-assetkey"], request.body)
                         diagnostics.photo(diagnosticId, if (image == null) "CACHE_ONLY" else "DISPLAY", request.body.size)
                         if (image != null) {
-                            mirrorControlPreparation.end(ReceiverMirrorPreparation.End.OTHER_MEDIA)
                             mirrorPreparation = null
                             owner?.closeMedia(); owner = null
                             resources.clear()
@@ -1685,20 +1672,12 @@ class ReceiverServer(@Volatile private var config: ReceiverConfig, private val l
                 }
             }
             val initialControlSetup = encrypted != null || timingProtocol == "NTP" && requestedStreams == null
-            val streamTypes = requestedStreams?.map { (it["type"] as Number).toInt() }.orEmpty()
-            when {
-                110 in streamTypes -> {
-                    cancelStartupLoan()
-                    mirrorControlPreparation.end(ReceiverMirrorPreparation.End.STREAM)
-                }
-                96 in streamTypes -> mirrorControlPreparation.end(ReceiverMirrorPreparation.End.AUDIO)
-                initialControlSetup && requestedStreams.isNullOrEmpty() &&
-                    dict["isScreenMirroringSession"] == true && config.mirrorEnabled -> {
-                    if (omitCombinedLegacyMirrorInfo(dict, encrypted) && listener.canRecoverCarPlayMirror()) {
-                        startupLoan = Any()
-                    }
-                    mirrorControlPreparation.begin(dict["combinedGetInfoWithControlSetup"] == true)
-                }
+            if (requestedStreams?.any { (it["type"] as Number).toInt() == 110 } == true) {
+                cancelStartupLoan()
+            } else if (initialControlSetup && requestedStreams.isNullOrEmpty() &&
+                dict["isScreenMirroringSession"] == true && config.mirrorEnabled &&
+                omitCombinedLegacyMirrorInfo(dict, encrypted) && listener.canRecoverCarPlayMirror()) {
+                startupLoan = Any()
             }
             // Unpaired legacy mirror control follows UxPlay's ports-only reply. A sender can
             // refresh the complete profile with /info on this connection without resetting it.

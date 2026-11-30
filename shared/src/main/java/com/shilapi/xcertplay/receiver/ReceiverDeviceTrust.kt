@@ -31,7 +31,7 @@ class ReceiverDeviceTrust(
     private data class Request(val decision: Decision.Pending, val fingerprint: String, val name: String,
                                val browser: String, val expires: Long, val verified: Boolean,
                                val mediaType: String, val sessionGroup: Pair<String, String>?,
-                               val waitingConnections: MutableSet<String> = linkedSetOf(), var offered: Boolean = false)
+                               val waitingConnections: MutableSet<String> = linkedSetOf())
     private class BrowserWait(val token: String) {
         val ready = CountDownLatch(1)
         var cancelled = false
@@ -207,10 +207,6 @@ class ReceiverDeviceTrust(
     @Synchronized fun prompt(session: String): Map<String, Any?>? {
         expire()
         val request = pending?.takeIf { it.browser == session } ?: return null
-        if (request.mediaType == "mirror" && !request.offered) {
-            request.offered = true
-            report("mirror-prompt-in-browser-response")
-        }
         return mapOf("id" to request.decision.id, "name" to request.name,
             "verified" to request.verified, "mediaType" to request.mediaType,
             "remainingMillis" to (request.expires - nowMillis()).coerceIn(0, MIRROR_APPROVAL_MILLIS))

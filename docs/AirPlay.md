@@ -67,19 +67,8 @@ so the queued stopped event can be delivered. If staging is full, another staged
 channel is closed to make room.
 
 <a id="mirror-startup-experiments"></a>
-## Beta.61 mirror capture
-
-Debug raw TSV records tagged `startup-response` contain the serialized BT discovery reply
-and plaintext legacy FairPlay SETUP, GET /info and RECORD replies. Match the socket endpoint,
-CSeq and timestamp to ingress and the CarPlay screen ownership log. Compare first selection
-after CarPlay connects, an immediate retry and standalone AirPlay on the same iPhone.
-Compare stable identity and capability fields independently of negotiated ports and CSeq.
-
-In published beta.61, Debug screen return allows eight seconds for a replacement
-CarPlay stream on the existing session before the normal guarded reconnect. Standard uses
-two seconds. Compare CarPlay SETUP and first-frame times to the resource grant, then verify
-another single-tap mirror start after exit. The longer observation can delay recovery by
-six seconds when the sender needs a fresh connection. Physical acceptance remains open.
+<a id="beta61-mirror-capture"></a>
+## Mirror startup while CarPlay is active
 
 Beta.66 changes RECORD ordering for an identified legacy sender that explicitly requests
 screen mirroring while CarPlay owns the display. The receiver asks for mirror consent,
@@ -91,7 +80,7 @@ the RECORD response, stream type 110 SETUP and the first mirror frame on the sam
 
 The beta.65 vehicle capture showed two first attempts with approval and confirmed screen
 loans *after* RECORD 200 but no video SETUP. Both retries received video SETUP within
-about 15 ms of RECORD 200. First-attempt recovery with the new order needs vehicle validation.
+about 15 ms of RECORD 200. On November 30, 2026, the user confirmed that first-attempt mirroring worked on their vehicle with beta.66.
 
 ## Removed first-mirror comparison modes
 
@@ -181,8 +170,7 @@ Lifecycle source supports the same continuing receiver; no globally unique runti
 object token is captured. Viewport changes replace config fields and refresh
 BLE/Bonjour on that server; they do not recreate it, reset identity or release
 its lease. CarPlay/wireless attempts restarting are not receiver recreation.
-The 15-second preparation observation reports only and does not close or start
-media. A simple receiver cold-start warmup, more waiting or more NTP samples
+The observation timer in that build logged the missing stream. A simple receiver cold-start warmup, more waiting or more NTP samples
 cannot account for this sequence. The capture does not establish a delayed
 viewport/discovery worker transition as a cause.
 
@@ -365,10 +353,7 @@ unpaired legacy-FairPlay control SETUP with explicit mirror intent and `streams`
 absent; normal bodyless GET /info on that transport still returns the profile.
 Paired legacy, AirPlay 2, encrypted NTP, audio, other intent and streams-present
 paths retain their combined behavior. Stream SETUP replies never add this dictionary.
-An explicit mirror-intent SETUP without `streams` starts a 15-second observation
-of the missing media SETUP. Its expiry only reports that no stream has started;
-it neither closes the session nor acquires display ownership. Later media SETUP
-still follows normal authorization and startup. An event connection, RECORD or
+Media SETUP follows normal authorization and startup. An event connection, RECORD or
 working feedback alone does not establish a mirror picture or exercise `forceKeyFrame`.
 The November 11 beta.46 capture reached type-110 media SETUP with combined information;
 its roughly three-second request-to-stream interval included authorization. This

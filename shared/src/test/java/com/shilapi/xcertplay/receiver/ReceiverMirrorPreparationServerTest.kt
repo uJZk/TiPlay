@@ -17,14 +17,13 @@ import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 
 class ReceiverMirrorPreparationServerTest {
-    @Test fun observationDoesNotCloseControlEventsOrBorrowTheCarPlayScreen() {
-        Fixture(40).use { fixture ->
+    @Test fun mirrorControlKeepsEventChannelOpenWithoutBorrowingTheScreen() {
+        Fixture().use { fixture ->
             fixture.peer().use { peer ->
                 val transport = peer.prepare(mirror = true)
                 val port = ((BplistCodec.decode(transport.body) as Map<*, *>)["eventPort"] as Number).toInt()
                 Socket(InetAddress.getByName("127.0.0.1"), port).use { event ->
                     event.soTimeout = 3000
-                    fixture.await("observation-elapsed")
                     assertEquals(0, fixture.preparations)
                     assertEquals(0, fixture.authorizations)
                     assertEquals(0, fixture.audioStops)
@@ -40,11 +39,10 @@ class ReceiverMirrorPreparationServerTest {
         }
     }
 
-    @Test fun lateVideoSetupStillAcquiresItsApprovedMirrorNormally() {
-        Fixture(40).use { fixture ->
+    @Test fun videoSetupAcquiresItsApprovedMirror() {
+        Fixture().use { fixture ->
             fixture.peer().use { peer ->
                 assertEquals("200", peer.prepare(mirror = true).path)
-                fixture.await("observation-elapsed")
                 val video = peer.request("SETUP", "/stream", BplistCodec.encode(mapOf(
                     "combinedGetInfoWithControlSetup" to true,
                     "streams" to listOf(mapOf("type" to 110, "streamConnectionID" to 1234L)),
@@ -56,23 +54,19 @@ class ReceiverMirrorPreparationServerTest {
                 assertTrue((stream["dataPort"] as Number).toInt() in 1..65535)
                 assertEquals(1, fixture.preparations)
                 assertEquals(1, fixture.authorizations)
-                assertTrue(fixture.logs.any { "reason=stream-setup" in it && "afterObservation=true" in it })
                 assertTrue(fixture.states.contains("mirror"))
             }
         }
     }
 
-    @Test fun anAudioStreamRetiresTheObservationAndKeepsItsOwnMediaAlive() {
-        Fixture(250).use { fixture ->
+    @Test fun audioSetupAfterMirrorIntentKeepsItsOwnMediaAlive() {
+        Fixture().use { fixture ->
             fixture.peer().use { peer ->
                 assertEquals("200", peer.prepare(mirror = true).path)
                 val audio = peer.request("SETUP", "/stream", BplistCodec.encode(mapOf("streams" to listOf(mapOf(
                     "type" to 96, "ct" to 1, "sr" to 44100, "ch" to 2, "spf" to 352, "controlPort" to 0,
                 )))))
                 assertEquals("200", audio.path)
-                fixture.await("reason=audio-setup")
-                Thread.sleep(300)
-                assertFalse(fixture.logs.any { "state=observation-elapsed" in it })
                 assertEquals(0, fixture.preparations)
                 assertEquals(0, fixture.audioStops)
                 assertEquals(listOf("audio"), fixture.states.toList())
@@ -81,32 +75,22 @@ class ReceiverMirrorPreparationServerTest {
         }
     }
 
-    @Test fun genericAudioTransportsAndClosedConnectionsHaveNoLateMirrorObservation() {
-        for (mirror in listOf<Boolean?>(null, false, true)) {
-            Fixture(80).use { fixture ->
-                val peer = fixture.peer()
-                assertEquals("200", peer.prepare(mirror).path)
-                if (mirror == true) {
-                    peer.close()
-                    fixture.await("reason=control-closed")
-                }
-                Thread.sleep(120)
-                assertFalse(fixture.logs.any { "state=observation-elapsed" in it })
-                if (mirror != true) {
-                    assertFalse(fixture.logs.any { "MIRROR_PREPARATION" in it })
+    @Test fun genericControlTransportKeepsInfoAvailableWithoutPreparingMirror() {
+        for (mirror in listOf<Boolean?>(null, false)) {
+            Fixture().use { fixture ->
+                fixture.peer().use { peer ->
+                    assertEquals("200", peer.prepare(mirror).path)
                     assertEquals("200", peer.request("GET", "/info").path)
-                    peer.close()
+                    assertEquals(0, fixture.preparations)
                 }
-                assertEquals(0, fixture.preparations)
             }
         }
     }
 
     @Test fun stalledRecordedMirrorBorrowsOnceAndReturnsItsOwnLoanOnTeardown() {
-        Fixture(40, experiment = true).use { fixture ->
+        Fixture(experiment = true).use { fixture ->
             fixture.peer().use { peer ->
                 assertEquals("200", peer.prepare(mirror = true, identified = true).path)
-                fixture.await("observation-elapsed")
                 assertEquals(0, fixture.loans.size)
                 assertEquals("200", peer.request("RECORD", "/session").path)
                 fixture.await("MIRROR_STARTUP_LOAN state=confirmed-before-record")
@@ -120,7 +104,7 @@ class ReceiverMirrorPreparationServerTest {
     }
 
     @Test fun unclaimedLoanExpiresOnTheStillOpenControlSocket() {
-        Fixture(40, experiment = true).use { fixture ->
+        Fixture(experiment = true).use { fixture ->
             fixture.peer().use { peer ->
                 peer.prepare(mirror = true, identified = true)
                 peer.request("RECORD", "/session")
@@ -133,7 +117,7 @@ class ReceiverMirrorPreparationServerTest {
     }
 
     @Test fun lateStreamAfterStartupLoanKeepsNormalMediaAdmission() {
-        Fixture(40, experiment = true).use { fixture ->
+        Fixture(experiment = true).use { fixture ->
             fixture.peer().use { peer ->
                 peer.prepare(mirror = true, identified = true)
                 peer.request("RECORD", "/session")
@@ -149,7 +133,7 @@ class ReceiverMirrorPreparationServerTest {
     }
 
     @Test fun recordReplyWaitsForScreenConfirmation() {
-        Fixture(40, experiment = true).use { fixture ->
+        Fixture(experiment = true).use { fixture ->
             fixture.peer().use { peer ->
                 peer.prepare(mirror = true, identified = true)
                 val grant = java.util.concurrent.CountDownLatch(1)
@@ -165,7 +149,7 @@ class ReceiverMirrorPreparationServerTest {
     }
 
     @Test fun unconfirmedLoanReturnsBusyAndReleasesOnlyItsToken() {
-        Fixture(40, experiment = true).use { fixture ->
+        Fixture(experiment = true).use { fixture ->
             fixture.awaitGrant = { false }
             fixture.peer().use { peer ->
                 peer.prepare(mirror = true, identified = true)
@@ -176,7 +160,7 @@ class ReceiverMirrorPreparationServerTest {
     }
 
     @Test fun stalledMirrorDenialDoesNotBorrowOrRetryOnFeedback() {
-        Fixture(40, experiment = true, allow = false).use { fixture ->
+        Fixture(experiment = true, allow = false).use { fixture ->
             fixture.peer().use { peer ->
                 peer.prepare(mirror = true, identified = true)
                 assertEquals("403", peer.request("RECORD", "/session").path)
@@ -189,7 +173,7 @@ class ReceiverMirrorPreparationServerTest {
         }
     }
 
-    private class Fixture(observationMillis: Long, val experiment: Boolean = false, val allow: Boolean = true) : Closeable, ReceiverServer.Listener {
+    private class Fixture(val experiment: Boolean = false, val allow: Boolean = true) : Closeable, ReceiverServer.Listener {
         val logs = CopyOnWriteArrayList<String>()
         val states = CopyOnWriteArrayList<String>()
         @Volatile var preparations = 0
@@ -217,7 +201,7 @@ class ReceiverMirrorPreparationServerTest {
             logs.add("test-consent")
             return allow
         }
-        init { receiver.mirrorPreparationObservationMillis = observationMillis; receiver.start() }
+        init { receiver.start() }
         fun peer() = Peer(receiver.port)
         fun await(marker: String, seconds: Long = 3) {
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds)
