@@ -46,7 +46,9 @@ Split a topic only when needed, target 4,096 words, and update the index and ref
   [documentation sweep](docs/docs-sweep-2026-10-26/README.md): scope, resumable tasks,
   verification, open decisions and [delivery status](docs/sweep-2026-10-26/Delivery.md).
 
-Published beta.65 is **0.2.20-beta.65/code107/browser v133**. See the [release record](docs/Build.md#beta65-release).
+Published beta.66 is **0.2.20-beta.66/code108/browser v133**. See the [release record](docs/Build.md#beta66-release).
+
+Beta.65 was **0.2.20-beta.65/code107/browser v133**. See the [release record](docs/Build.md#beta65-release).
 
 Beta.64 was **0.2.20-beta.64/code106/browser v132**. See the [release record](docs/Build.md#beta64-release).
 
