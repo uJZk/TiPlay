@@ -7,8 +7,8 @@
     {
       "abi": "arm64-v8a",
       "library": "libandroidx.graphics.path.so",
-      "packaged_bytes": 10096,
-      "packaged_sha256": "41e9a793c43a0f4fddb19e33f346bace464f30f888ba7b9eaf96294ea115bfb6"
+      "packaged_bytes": 9952,
+      "packaged_sha256": "17ee8d0a8f3c2a7b7b2f0b4e1a93c09e4fbdd1c9bfb335fee238c2767c2c03c1"
     },
     {
       "abi": "arm64-v8a",
@@ -43,8 +43,8 @@
     {
       "abi": "armeabi-v7a",
       "library": "libandroidx.graphics.path.so",
-      "packaged_bytes": 7252,
-      "packaged_sha256": "41399eba6fc2a60f6f14642375c1824f3cf25eb8fec7397d753730a3ceda3e2b"
+      "packaged_bytes": 7224,
+      "packaged_sha256": "fb5c883968299dda07f2c8552f506aa69a7fff988f8f56285744e08797c4f7cc"
     },
     {
       "abi": "armeabi-v7a",
@@ -97,8 +97,8 @@
     {
       "abi": "x86",
       "library": "libandroidx.graphics.path.so",
-      "packaged_bytes": 9284,
-      "packaged_sha256": "eb0570b41fd3bff25d8204a967c03bd7550719e768b791f680cc40cbe35f29af"
+      "packaged_bytes": 8312,
+      "packaged_sha256": "eec49b40872d5cde5f5156c22c94eee46beaa2d03f603eafc7700c1e7ab7070c"
     },
     {
       "abi": "x86",
@@ -133,8 +133,8 @@
     {
       "abi": "x86_64",
       "library": "libandroidx.graphics.path.so",
-      "packaged_bytes": 10760,
-      "packaged_sha256": "4e56c996f13670e70082658de7880c4020eabf4f25e43387f88ed78a713fc9f0"
+      "packaged_bytes": 10104,
+      "packaged_sha256": "c48fe70862aae15ba6fdb173d31a0285b3ae7ae2588f5d724f8d502a2208364c"
     },
     {
       "abi": "x86_64",
@@ -168,5 +168,5 @@
     }
   ],
   "format": "tiplay-historical-native-symbol-exceptions-v1",
-  "reason": "These exact beta.36 prebuilt bytes predate matching retained symbols. New producer artifacts require matching symbols; third-party upgrades require an explicit reviewed exception update. No symbols or Build IDs are invented for this migration."
+  "reason": "Except graphics-path, these exact beta.36 prebuilt bytes predate matching retained symbols. The four graphics-path entries are reviewed AndroidX graphics-path 1.1.0 AAR bytes documented in Build.md; producer line symbols are unavailable. New producer artifacts require matching symbols; third-party upgrades require an explicit reviewed exception update. No symbols or Build IDs are invented."
 }

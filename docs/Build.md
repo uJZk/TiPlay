@@ -185,6 +185,16 @@ The output is `mobile/build/outputs/apk/release/mobile-release.apk`. Confirm the
 
 Use the version already declared by the build; changing it requires an intentional version-name/code update. Source archives must match the exact build commit and exclude credentials, configuration and build outputs. The [draft uploader](../scripts/publish_release_draft.py) validates the three attachments and checksums, records build commit/runtime provenance, refuses published releases, replaces draft attachments and verifies remote sizes/digests. Review device-validation limits before publishing.
 
+The beta.67 AndroidX UI dependencies resolve `androidx.graphics:graphics-path:1.1.0`
+through `ui-graphics-android:1.13.0-alpha03`. Its Google Maven AAR has SHA-256
+`d031370d45ba4129a175fe9de913328a512b01a3c267e0eaf6b9b759f35842ae`.
+Its four packaged `libandroidx.graphics.path.so` files match the AAR bytes exactly;
+the release native-symbol exceptions index records each ABI's hash and size.
+The published AAR contains no matching debug-line or full symbol table for these
+libraries, so their source-line crash symbolization is unavailable. The first
+beta.67 signed build stopped at this gate before artifact creation; this specific
+third-party upgrade is reviewed here, and unknown or changed bytes still fail it.
+
 <a id="beta66-release"></a>
 ### Beta.66 release
 
