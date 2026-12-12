@@ -643,7 +643,12 @@ class AndroidBluetoothMicrophoneBootstrapTest {
     @Test fun aWrongActualScoPortCannotBeAnnouncedAsReadyAndRollsBackToMedia() {
         Fixture().use { f ->
             BootstrapTrackShadow.scoRouteOverride = device(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, "", 999)
-            f.start(); f.awaitPacket()
+            f.channel.start(f.config)
+            // The media output can be retired as soon as the SCO request is made.
+            // Observe its recorded readiness rather than requiring it to still be
+            // the latest state at the same instant as the request.
+            awaitBluetoothPlayback { f.audio.requests.get() > 0 && f.logs.any { "stage=output-ready type=8" in it } }
+            f.awaitPacket()
             awaitBluetoothPlayback { BluetoothPlaybackTrackShadow.tracks.any {
                 it.audioAttributes.usage == AudioAttributes.USAGE_VOICE_COMMUNICATION &&
                     (shadowOf(it) as BootstrapTrackShadow).writes.get() > 0 } }

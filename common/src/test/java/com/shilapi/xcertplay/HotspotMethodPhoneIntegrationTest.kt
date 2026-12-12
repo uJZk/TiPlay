@@ -50,7 +50,7 @@ import org.robolectric.util.ReflectionHelpers
 
 /** Phone main-page integration; service/system boundaries are synthetic Robolectric shadows. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [29], qualifiers = "en-w390dp-h844dp", shadows = [
+@Config(sdk = [29], qualifiers = "en-w390dp-h844dp", instrumentedPackages = ["com.shilapi.xcertplay.network"], shadows = [
     HotspotMethodPhoneIntegrationTest.Keeper::class,
     HotspotMethodPhoneIntegrationTest.Vpn::class,
     HotspotMethodPhoneIntegrationTest.HeldRoot::class,

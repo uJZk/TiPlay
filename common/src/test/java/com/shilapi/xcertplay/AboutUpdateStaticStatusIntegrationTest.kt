@@ -769,9 +769,19 @@ class AboutUpdateStaticStatusIntegrationTest {
                     if (delta > 0) scroll.scrollBy(0, delta)
                 }
                 compose.waitForIdle()
+                val control = requireNotNull(ReflectionHelpers.getField<A2uiUpdateCheckActionView?>(host, "updateCheckControl"))
+                val inner = control.composeView.getChildAt(0)
+                compose.runOnUiThread { inner.requestFocusFromTouch() }
                 compose.onNodeWithTag("update_download_action")
                     .assertIsDisplayed()
-                    .performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                    .performSemanticsAction(SemanticsActions.RequestFocus) {
+                        val accepted = it()
+                        assertTrue("focus request: composeFocusable=${control.composeView.isFocusable} " +
+                            "composeTouchFocusable=${control.composeView.isFocusableInTouchMode} " +
+                            "composeFocused=${control.composeView.isFocused} windowFocus=${host.hasWindowFocus()} " +
+                            "innerFocusable=${inner.isFocusable} innerFocused=${inner.isFocused} " +
+                            "focusOwner=${host.window.decorView.findFocus()?.javaClass?.simpleName}", accepted)
+                    }
                 assertTrue(compose.onNodeWithTag("update_download_action").fetchSemanticsNode().config[SemanticsProperties.Focused])
             }
             val decor = activity.window.decorView

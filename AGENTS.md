@@ -38,8 +38,9 @@ Split a topic only when needed, target 4,096 words, and update the index and ref
   unredacted Debug capture, Standard TXT, Zstandard/STORED-ZIP exports and cleanup.
 - [Geolocation](docs/Geolocation.md): GPS fallback, datum detection/conversion,
   browser-local cache and iPhone forwarding.
-- [Build](docs/Build.md), [Windows containers](docs/Wlsc.md), [Testing](docs/Testing.md)
-  and [Todo](docs/Todo.md): source checks, published provenance and physical acceptance.
+- [Build](docs/Build.md), [Windows containers](docs/Wlsc.md), [Testing](docs/Testing.md),
+  [Android refactor checks](docs/Testing-Android-refactor.md) and [Todo](docs/Todo.md):
+  source checks, published provenance and physical acceptance.
 - [Upstream](docs/Upstream.md), [third-party notices](docs/Third-party-notices.md)
   and [README presentation](docs/Readme-presentation.md): merge rules, licenses and artwork.
 - [Latest code sweep](docs/sweep-2026-11-23/README.md) and

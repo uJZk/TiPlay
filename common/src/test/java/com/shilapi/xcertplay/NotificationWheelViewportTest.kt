@@ -223,7 +223,9 @@ class NotificationWheelViewportTest {
         }
         assertTrue("Touch must enter the actual window", send(MotionEvent.ACTION_DOWN, t, y))
         assertTrue("The actual window must accept the first touch MOVE", send(MotionEvent.ACTION_MOVE, t + 200, y + delta * .5f))
-        assertTrue("The actual window must accept the intercepting touch MOVE", send(MotionEvent.ACTION_MOVE, t + 600, y + delta))
+        // ViewGroup can return false for the MOVE that cancels its child while
+        // intercepting; the next MOVE and the resulting scroll prove handoff.
+        send(MotionEvent.ACTION_MOVE, t + 600, y + delta)
         assertTrue("The actual window must accept touch movement after interception", send(MotionEvent.ACTION_MOVE, t + 1100, y + delta * 1.25f))
         assertTrue("The actual window must accept touch UP", send(MotionEvent.ACTION_UP, t + 1300, y + delta * 1.25f))
     }

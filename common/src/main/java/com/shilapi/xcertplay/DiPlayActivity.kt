@@ -4084,8 +4084,11 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
                 // The cancellation has been handled; do not report it as an update failure.
                 return@Runnable
             } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                restoreAbortedCheck()
+                try {
+                    restoreAbortedCheck()
+                } finally {
+                    Thread.currentThread().interrupt()
+                }
                 return@Runnable
             } catch (_: Exception) {
                 UpdateCheckOutcome(UpdateCheckResult.Failed, null)
@@ -4165,8 +4168,11 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
             if (workerClaimed.compareAndSet(false, true)) restoreAbortedCheck()
             throw cancelled
         } catch (interrupted: InterruptedException) {
-            Thread.currentThread().interrupt()
-            if (workerClaimed.compareAndSet(false, true)) restoreAbortedCheck()
+            try {
+                if (workerClaimed.compareAndSet(false, true)) restoreAbortedCheck()
+            } finally {
+                Thread.currentThread().interrupt()
+            }
             throw interrupted
         } catch (_: Exception) {
             if (workerClaimed.compareAndSet(false, true)) {

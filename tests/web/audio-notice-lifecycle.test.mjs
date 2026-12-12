@@ -19,6 +19,7 @@ function fixture() {
     const root = { hidden: true, querySelector(selector) { return nodes[selector.match(/data-browser-(\\w+)/)[1]]; } };
     const audioNotice = createBrowserNotice(root), browserNotice = { reset() {}, update() {} }, receiverNotice = { reset() {}, update() {} }, t = key => key;
     const sink = { resetGeneration() {}, delay() {} }, abort = new AbortController(), id = 1;
+    const presentationSources = [], outbox = { setPresentationSource(source) { presentationSources.push(source); } };
     let mediaTiming;
     const timingFor = () => ({ plans: () => ({}) }), render = () => {};
     ${extract('updateReceiverNotice')}
@@ -29,7 +30,7 @@ function fixture() {
       beginGeneration() { onVideoGeneration(2); },
       config(epoch) { onVideoMessage({ type: 'config', id: 1, videoGeneration: 2, config: { mode: 'airplay-mirror', epoch } }); },
       nextFailure() { status = { ...status, receivers: { ...status.receivers, airplay: { state: 'audio-failed', revision: 6 } } }; updateReceiverNotice(); },
-      dismiss() { nodes.close.click(); }, visible() { return !root.hidden; },
+      dismiss() { nodes.close.click(); }, visible() { return !root.hidden; }, presentationSources,
     };
   `)(createReceiverNoticeTracker, createBrowserNotice);
 }
@@ -40,6 +41,7 @@ test('same mirror epoch across RTC configuration gap retains the unresolved audi
   f.beginGeneration(); f.poll();
   f.config(7); assert.equal(f.visible(), true, 'the same epoch must not clear the existing audio failure');
   f.config(8); assert.equal(f.visible(), false, 'a different epoch can retire the preceding attempt');
+  assert.deepEqual(f.presentationSources, [null, { id: 1, generation: 2, epoch: 7 }, { id: 1, generation: 2, epoch: 8 }]);
   f.nextFailure(); assert.equal(f.visible(), true, 'a new failure revision for the replacement attempt remains reportable');
 });
 

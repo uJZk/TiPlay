@@ -10,14 +10,15 @@ import android.widget.ScrollView
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextReplacement
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.network.HotspotAddressBackend
 import com.shilapi.xcertplay.network.HotspotExtraAddressKeeper
@@ -95,7 +96,12 @@ class HotspotEndpointPhoneIntegrationTest {
     }
 
     private fun await(stage: String, condition: () -> Boolean) = try {
-        compose.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); condition() }
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16))
+            Snapshot.sendApplyNotifications()
+            compose.mainClock.advanceTimeByFrame()
+            condition()
+        }
     } catch (failure: RuntimeException) {
         // Espresso is a runtime-only transitive dependency of the Compose test
         // artifacts. Match its public exception type without adding it to the
@@ -116,8 +122,58 @@ class HotspotEndpointPhoneIntegrationTest {
         }.joinToString("; ")
     }
 
-    private fun has(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().size == 1
-    private fun text(value: String) = compose.onAllNodes(hasText(value)).fetchSemanticsNodes().size
+    // Compose's global idler can spin forever on a Robolectric dialog containing a
+    // TextField. Read the actual visible windows' semantics after driving frames;
+    // keep focus, text and click actions on their real nodes and on the UI thread.
+    private fun nodes(matcher: SemanticsMatcher): List<SemanticsNode> {
+        var found: List<SemanticsNode> = emptyList()
+        compose.runOnUiThread {
+            fun views(view: View): Sequence<View> = sequence {
+                yield(view)
+                if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(views(view.getChildAt(index)))
+            }
+            fun descendants(node: SemanticsNode): Sequence<SemanticsNode> = sequence {
+                yield(node)
+                node.children.forEach { yieldAll(descendants(it)) }
+            }
+            val windows = listOf(activity.window.decorView) + ShadowDialog.getShownDialogs().asSequence()
+                .filter { it.isShowing }.mapNotNull { it.window?.decorView }.toList()
+            found = windows.asSequence().flatMap(::views).filter { it.isShown }.filterIsInstance<RootForTest>()
+                .flatMap { root ->
+                    root.measureAndLayoutForTest()
+                    descendants(root.semanticsOwner.rootSemanticsNode)
+                }.filter { matcher.matches(it) }.toList()
+        }
+        return found
+    }
+
+    private inner class TestNode(private val matcher: SemanticsMatcher) {
+        fun fetchSemanticsNode(): SemanticsNode = nodes(matcher).single()
+        fun assertIsDisplayed(): TestNode {
+            val node = fetchSemanticsNode()
+            val bounds = node.boundsInWindow
+            assertTrue("node is attached, placed and has visible bounds", (node.root as View).isShown &&
+                node.layoutInfo.isPlaced && bounds.width > 0 && bounds.height > 0)
+            return this
+        }
+        fun performClick() {
+            compose.runOnUiThread {
+                val action = requireNotNull(fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick)?.action)
+                assertTrue("click must be accepted", action())
+            }
+        }
+        fun performTextReplacement(value: String) {
+            compose.runOnUiThread {
+                val node = fetchSemanticsNode()
+                assertTrue("input must accept focus", requireNotNull(node.config.getOrNull(SemanticsActions.RequestFocus)?.action)())
+                assertTrue("input must accept text", requireNotNull(node.config.getOrNull(SemanticsActions.SetText)?.action)(AnnotatedString(value)))
+            }
+        }
+    }
+    private fun nodeTag(tag: String) = TestNode(hasTestTag(tag))
+    private fun nodeText(value: String) = TestNode(hasText(value))
+    private fun has(tag: String) = nodes(hasTestTag(tag)).size == 1
+    private fun text(value: String) = nodes(hasText(value)).size
 
     private fun open(method: HotspotAddressMethod) {
         HotspotExtraAddressSettings.saveMethod(activity, method)
@@ -128,13 +184,17 @@ class HotspotEndpointPhoneIntegrationTest {
         val row = requireNotNull(activity.window.decorView.findViewWithTag<View>("hotspot_endpoint_entry"))
         val scroll = page.view as ScrollView
         await("address entry attached") { row.isAttachedToWindow && row.height > 0 }
-        compose.runOnUiThread { row.requestRectangleOnScreen(Rect(0, 0, row.width, row.height), true) }
         await("address entry visible") {
+            compose.runOnUiThread {
+                val target = Rect(0, 0, row.width, row.height)
+                scroll.offsetDescendantRectToMyCoords(row, target)
+                scroll.scrollTo(0, (target.bottom - scroll.height + scroll.paddingBottom).coerceAtLeast(0))
+            }
             val bounds = Rect(); val viewport = Rect()
             row.getGlobalVisibleRect(bounds) && scroll.getGlobalVisibleRect(viewport) && Rect.intersects(bounds, viewport)
         }
         val previous = ShadowDialog.getShownDialogs().filter { it.isShowing }.toSet()
-        compose.onNodeWithTag("hotspot-endpoint-entry").assertIsDisplayed().performClick()
+        nodeTag("hotspot-endpoint-entry").assertIsDisplayed().performClick()
         await("address editor opens") {
             has("hotspot-endpoint-dialog") && ShadowDialog.getShownDialogs().count { it.isShowing && it !in previous } == 1
         }
@@ -148,16 +208,39 @@ class HotspotEndpointPhoneIntegrationTest {
     }
 
     private fun enter(value: String) {
-        compose.onNodeWithTag("hotspot-endpoint-input").performTextReplacement(value)
-        await("input change retires previous feedback") { !has("hotspot-endpoint-feedback") }
+        nodeTag("hotspot-endpoint-input").performTextReplacement(value)
+        await("input change is rendered and retires previous feedback") {
+            val input = nodes(hasTestTag("hotspot-endpoint-input")).singleOrNull()
+            input?.config?.getOrNull(SemanticsProperties.EditableText)?.text == value && !has("hotspot-endpoint-feedback")
+        }
     }
-    private fun save() = compose.onNodeWithTag("hotspot-endpoint-save").performClick()
+    private fun save() = nodeTag("hotspot-endpoint-save").performClick()
+
+    private fun retainedSaveAction(): () -> Unit {
+        // The Compose click wrapper itself becomes invalid after detachment.
+        // Hold the editor's actual operation to check its stale-session guard.
+        val editor = requireNotNull(ReflectionHelpers.getField<A2uiHotspotEndpointEditor?>(page, "endpointControl"))
+        val session = requireNotNull(ReflectionHelpers.getField<Any?>(editor, "session"))
+        val dialog = requireNotNull(ReflectionHelpers.getField<Any?>(editor, "dialog"))
+        val save = editor.javaClass.declaredMethods.single { it.name == "save" && it.parameterCount == 2 }
+        save.isAccessible = true
+        return { save.invoke(editor, session, dialog); Unit }
+    }
 
     private fun expectUnder(message: Int) {
-        await("inline save result") { has("hotspot-endpoint-feedback") && text(activity.getString(message)) == 1 }
-        compose.onNodeWithTag("hotspot-endpoint-feedback").assertIsDisplayed()
-        val button = compose.onNodeWithTag("hotspot-endpoint-save").fetchSemanticsNode()
-        val feedback = compose.onNodeWithTag("hotspot-endpoint-feedback").fetchSemanticsNode()
+        try {
+            await("inline save result") {
+                nodes(hasTestTag("hotspot-endpoint-feedback")).singleOrNull()?.config
+                    ?.getOrNull(SemanticsProperties.Text)?.any { it.text == activity.getString(message) } == true
+            }
+        } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+            val feedback = nodes(hasTestTag("hotspot-endpoint-feedback"))
+                .map { it.config.getOrNull(SemanticsProperties.Text)?.joinToString { text -> text.text } }
+            throw AssertionError("expected=${activity.getString(message)} actual=$feedback server=${TeslaBrowserLink.state}", failure)
+        }
+        nodeTag("hotspot-endpoint-feedback").assertIsDisplayed()
+        val button = nodeTag("hotspot-endpoint-save").fetchSemanticsNode()
+        val feedback = nodeTag("hotspot-endpoint-feedback").fetchSemanticsNode()
         assertTrue("result follows its Save button", feedback.positionInWindow.y >=
             button.positionInWindow.y + button.size.height - 1f)
     }
@@ -165,7 +248,7 @@ class HotspotEndpointPhoneIntegrationTest {
     private fun failPortReadAfterAddressWrite() {
         val savedPort = BrowserEndpointSettings.port(activity)
         enter("169.254.16.17:8181")
-        val action = requireNotNull(compose.onNodeWithTag("hotspot-endpoint-save")
+        val action = requireNotNull(nodeTag("hotspot-endpoint-save")
             .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         // Synthetic wrong type fails the second preference read after the address
         // write. Restore the test preference before the next UI turn.
@@ -186,10 +269,10 @@ class HotspotEndpointPhoneIntegrationTest {
         compose.runOnUiThread { activity.setContentView(page.view); controller.windowFocusChanged(true) }
         val title = activity.getString(R.string.settings_tesla_browser)
         await("browser heading appears") { text(title) == 1 }
-        assertTrue(compose.onNodeWithText(title).fetchSemanticsNode().config.contains(SemanticsProperties.Heading))
+        assertTrue(nodeText(title).fetchSemanticsNode().config.contains(SemanticsProperties.Heading))
         compose.runOnUiThread { page.refresh() }
         await("browser heading remains after refresh") { text(title) == 1 }
-        assertTrue(compose.onNodeWithText(title).fetchSemanticsNode().config.contains(SemanticsProperties.Heading))
+        assertTrue(nodeText(title).fetchSemanticsNode().config.contains(SemanticsProperties.Heading))
     }
 
     @Test fun partialWriteReportsFailureAndExplicitRetryCompletesPendingChanges() {
@@ -197,7 +280,7 @@ class HotspotEndpointPhoneIntegrationTest {
         CountingKeeper.starts.set(0)
         failPortReadAfterAddressWrite()
         assertEquals("169.254.16.17:8181",
-            compose.onNodeWithTag("hotspot-endpoint-input").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+            nodeTag("hotspot-endpoint-input").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
         save(); expectUnder(R.string.settings_hotspot_endpoint_saved)
         assertEquals("169.254.16.17", HotspotExtraAddressSettings.address(activity).hostAddress)
         assertEquals(8181, BrowserEndpointSettings.port(activity))
@@ -208,11 +291,12 @@ class HotspotEndpointPhoneIntegrationTest {
         open(HotspotAddressMethod.ROOT)
         CountingKeeper.starts.set(0)
         failPortReadAfterAddressWrite()
-        compose.onNodeWithText(activity.getString(R.string.close)).performClick()
+        nodeText(activity.getString(R.string.close)).performClick()
         await("partial save remains visible at the original entry") { has("hotspot-endpoint-entry-feedback") }
         assertEquals(1, text(activity.getString(R.string.settings_hotspot_endpoint_partial_failure)))
+        compose.runOnUiThread { controller.windowFocusChanged(true) }
         val previous = ShadowDialog.getShownDialogs().filter { it.isShowing }.toSet()
-        compose.onNodeWithTag("hotspot-endpoint-entry").performClick()
+        nodeTag("hotspot-endpoint-entry").performClick()
         await("editor reopens") {
             has("hotspot-endpoint-dialog") && ShadowDialog.getShownDialogs().count { it.isShowing && it !in previous } == 1
         }
@@ -227,7 +311,7 @@ class HotspotEndpointPhoneIntegrationTest {
         assertEquals("opening must not retry pending work", 0, CountingKeeper.starts.get())
         save(); expectUnder(R.string.settings_hotspot_endpoint_saved)
         assertEquals("only explicit Save retries the pending address", 1, CountingKeeper.starts.get())
-        compose.onNodeWithText(activity.getString(R.string.cancel)).performClick()
+        nodeText(activity.getString(R.string.cancel)).performClick()
         await("editor closes after successful retry") { !has("hotspot-endpoint-dialog") }
         assertFalse(has("hotspot-endpoint-entry-feedback"))
     }
@@ -250,7 +334,7 @@ class HotspotEndpointPhoneIntegrationTest {
         await("local endpoint entry") { has("hotspot-endpoint-entry") }
         fun openLocalEditor() {
             val previous = ShadowDialog.getShownDialogs().filter { it.isShowing }.toSet()
-            compose.onNodeWithTag("hotspot-endpoint-entry").performClick()
+            nodeTag("hotspot-endpoint-entry").performClick()
             await("local editor opens") {
                 has("hotspot-endpoint-dialog") && ShadowDialog.getShownDialogs().count { it.isShowing && it !in previous } == 1
             }
@@ -271,13 +355,15 @@ class HotspotEndpointPhoneIntegrationTest {
         assertEquals(8181, BrowserEndpointSettings.port(activity))
         assertEquals(address, HotspotExtraAddressSettings.address(activity))
         assertEquals(1, notifications)
-        compose.onNodeWithText(activity.getString(R.string.close)).performClick()
+        nodeText(activity.getString(R.string.close)).performClick()
         await("entry retains partial warning") { has("hotspot-endpoint-entry-feedback") }
         compose.runOnUiThread { controller.windowFocusChanged(true) }
         openLocalEditor()
         await("reopened editor retains partial warning") { has("hotspot-endpoint-feedback") }
         assertEquals("reopening does not retry", 1, notifications)
-        save(); expectUnder(R.string.settings_hotspot_endpoint_saved)
+        save()
+        await("retry dispatches the port notification") { notifications == 2 }
+        expectUnder(R.string.settings_hotspot_endpoint_saved)
         assertEquals("only explicit Save retries the port notification", 2, notifications)
         assertEquals(8181, BrowserEndpointSettings.port(activity))
         assertEquals(address, HotspotExtraAddressSettings.address(activity))
@@ -361,7 +447,7 @@ class HotspotEndpointPhoneIntegrationTest {
         val port = BrowserEndpointSettings.port(activity)
         CountingKeeper.starts.set(0)
         enter("169.254.16.17:8181")
-        compose.onNodeWithText(activity.getString(R.string.cancel)).performClick()
+        nodeText(activity.getString(R.string.cancel)).performClick()
         await("editor closes") { !has("hotspot-endpoint-dialog") }
         assertEquals(before, HotspotExtraAddressSettings.address(activity))
         assertEquals(port, BrowserEndpointSettings.port(activity))
@@ -375,7 +461,7 @@ class HotspotEndpointPhoneIntegrationTest {
         compose.runOnUiThread { controller.pause().resume() }
         await("editor remains after pause") { has("hotspot-endpoint-dialog") && has("hotspot-endpoint-input") }
         assertEquals("169.254.16.17:8181",
-            compose.onNodeWithTag("hotspot-endpoint-input").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+            nodeTag("hotspot-endpoint-input").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
         assertEquals(before, HotspotExtraAddressSettings.address(activity))
     }
 
@@ -392,7 +478,7 @@ class HotspotEndpointPhoneIntegrationTest {
         }
         await("temporary ancestor visibility retains the editor") { has("hotspot-endpoint-dialog") }
         assertEquals("169.254.16.17:8181",
-            compose.onNodeWithTag("hotspot-endpoint-input").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+            nodeTag("hotspot-endpoint-input").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
         assertEquals(before, HotspotExtraAddressSettings.address(activity))
     }
 
@@ -401,8 +487,7 @@ class HotspotEndpointPhoneIntegrationTest {
         val before = HotspotExtraAddressSettings.address(activity)
         val port = BrowserEndpointSettings.port(activity)
         enter("169.254.16.17:8181")
-        val staleSave = requireNotNull(compose.onNodeWithTag("hotspot-endpoint-save")
-            .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val staleSave = retainedSaveAction()
         compose.runOnUiThread {
             controller.pause()
             (page.view.parent as ViewGroup).removeView(page.view)
@@ -433,8 +518,7 @@ class HotspotEndpointPhoneIntegrationTest {
         val before = HotspotExtraAddressSettings.address(activity)
         val port = BrowserEndpointSettings.port(activity)
         enter("169.254.16.17:8181")
-        val staleSave = requireNotNull(compose.onNodeWithTag("hotspot-endpoint-save")
-            .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val staleSave = retainedSaveAction()
         compose.runOnUiThread {
             controller.pause()
             page.view.visibility = View.GONE
@@ -498,7 +582,7 @@ class HotspotEndpointPhoneIntegrationTest {
             HotspotExtraAddressSettings.address(activity))
         assertEquals("unchanged open value must not sync", 0, CountingKeeper.starts.get())
         assertEquals("editor rebases to the actual saved value", "169.254.16.18:$port",
-            compose.onNodeWithTag("hotspot-endpoint-input").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+            nodeTag("hotspot-endpoint-input").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
 
         enter("169.254.16.18:8182")
         enter("169.254.16.18:$port")
@@ -517,7 +601,7 @@ class HotspotEndpointPhoneIntegrationTest {
         assertEquals("169.254.16.17", HotspotExtraAddressSettings.address(activity).hostAddress)
         assertEquals("an unedited port must retain the external update", 8182, BrowserEndpointSettings.port(activity))
         assertEquals("169.254.16.17:8182",
-            compose.onNodeWithTag("hotspot-endpoint-input").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+            nodeTag("hotspot-endpoint-input").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     }
 
     @Implements(HotspotExtraAddressKeeper::class, isInAndroidSdk = false)

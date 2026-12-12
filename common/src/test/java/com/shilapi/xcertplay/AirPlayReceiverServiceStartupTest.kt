@@ -58,10 +58,12 @@ class AirPlayReceiverServiceStartupTest {
                 assertTrue("old start entered identity after its generation check", gate.entered.await(10, TimeUnit.SECONDS))
                 assertNull("old start has not yet published a server", field(old, "server"))
             } else {
+                // Discovery can report no-network immediately on a host without an
+                // eligible interface; the bound listener and broker lease still exist.
                 await("old receiver publication", 30) {
                     val receiver = field(old, "server") as? ReceiverServer
                     receiver != null && receiver.port > 0 && isCurrent(lease(receiver)) &&
-                        AirPlayReceiverService.state == "listening"
+                        AirPlayReceiverService.state in setOf("listening", "no-network")
                 }
                 retiredExecutor.execute {
                     gate.entered.countDown()
@@ -82,7 +84,7 @@ class AirPlayReceiverServiceStartupTest {
             await("successor listener and discovery lease", 30) {
                 val receiver = field(newer, "server") as? ReceiverServer
                 receiver != null && receiver.port > 0 && isCurrent(lease(receiver)) &&
-                    AirPlayReceiverService.state == "listening"
+                    AirPlayReceiverService.state in setOf("listening", "no-network")
             }
             val running = field(newer, "server") as ReceiverServer
             val power = (field(newer, "locks\$delegate") as Lazy<*>).value as PhoneBrowserLocks

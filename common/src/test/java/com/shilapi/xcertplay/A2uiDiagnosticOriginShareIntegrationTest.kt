@@ -516,9 +516,10 @@ class A2uiDiagnosticOriginShareIntegrationTest {
             recordStage("wait-first-result")
             release.countDown()
             await { dialogsSnapshot().any { dialog -> dialog is ComponentDialog && dialog.isShowing &&
-                belongsToActivity(dialog, activity) && count(dialog, "diagnostic-result-dialog") == 1 } }
+                dialog !== source && belongsToActivity(dialog, activity) } }
             val firstResult = dialogsSnapshot().last { dialog -> dialog is ComponentDialog && dialog.isShowing &&
-                belongsToActivity(dialog, activity) && count(dialog, "diagnostic-result-dialog") == 1 }
+                dialog !== source && belongsToActivity(dialog, activity) }
+            await { count(firstResult, "diagnostic-result-dialog") == 1 }
             assertFalse("the busy rejection must not acknowledge the first result", DiagnosticLogActions.runWhenIdle {})
             recordStage("acknowledge-first-result")
             focus(firstResult)
@@ -532,9 +533,10 @@ class A2uiDiagnosticOriginShareIntegrationTest {
             await { receivingAttempts.get() == attemptsBeforeRetry + 1 && receivingOperations.get() == 1 }
             recordStage("wait-retry-result")
             await { dialogsSnapshot().any { dialog -> dialog is ComponentDialog && dialog.isShowing &&
-                belongsToActivity(dialog, other) && count(dialog, "diagnostic-result-dialog") == 1 } }
+                dialog !== receiving && belongsToActivity(dialog, other) } }
             val secondResult = dialogsSnapshot().last { dialog -> dialog is ComponentDialog && dialog.isShowing &&
-                belongsToActivity(dialog, other) && count(dialog, "diagnostic-result-dialog") == 1 }
+                dialog !== receiving && belongsToActivity(dialog, other) }
+            await { count(secondResult, "diagnostic-result-dialog") == 1 }
             assertFalse("the retry result remains pending", DiagnosticLogActions.runWhenIdle {})
             recordStage("acknowledge-retry-result")
             focus(secondResult)

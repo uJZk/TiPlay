@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.runtime.snapshots.Snapshot
 import com.shilapi.xcertplay.host.R
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -79,7 +80,10 @@ class A2uiIphonePickerLifecycleTest {
             }
         }
         fun await(predicate: () -> Boolean) = compose.waitUntil(5_000) {
-            shadowOf(Looper.getMainLooper()).idle(); predicate()
+            shadowOf(Looper.getMainLooper()).idle()
+            Snapshot.sendApplyNotifications()
+            compose.mainClock.advanceTimeByFrame()
+            predicate()
         }
         try {
             compose.runOnUiThread { activity.setContentView(picker.view); controller.windowFocusChanged(true) }
