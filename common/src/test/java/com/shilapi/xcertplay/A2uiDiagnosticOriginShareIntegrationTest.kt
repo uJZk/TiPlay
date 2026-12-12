@@ -139,13 +139,13 @@ class A2uiDiagnosticOriginShareIntegrationTest {
                 compose.runOnUiThread { pending = DiagnosticLogActions.presentPending(activity) }
                 if (pending) {
                     await {
-                        ShadowDialog.getShownDialogs().any {
+                        dialogsSnapshot().any {
                             it.isShowing && belongsToActivity(it, activity) && (it is AlertDialog ||
                                 (it is ComponentDialog && (count(it, "diagnostic-result-dialog") == 1 ||
                                     count(it, "diagnostic-error-dialog") == 1)))
                         }
                     }
-                    val result = ShadowDialog.getShownDialogs().last {
+                    val result = dialogsSnapshot().last {
                         it.isShowing && belongsToActivity(it, activity) && (it is AlertDialog ||
                             (it is ComponentDialog && (count(it, "diagnostic-result-dialog") == 1 ||
                                     count(it, "diagnostic-error-dialog") == 1)))
@@ -220,9 +220,17 @@ class A2uiDiagnosticOriginShareIntegrationTest {
         else node.performScrollTo().assertIsDisplayed().performClick()
     }
 
+    // Reading semantics can pump the UI and show or dismiss another dialog.
+    // Snapshot Robolectric's mutable dialog list on the UI thread before iterating.
+    private fun dialogsSnapshot(): List<Dialog> {
+        var snapshot: List<Dialog> = emptyList()
+        compose.runOnUiThread { snapshot = ShadowDialog.getShownDialogs().toList() }
+        return snapshot
+    }
+
     private fun dialogWithTag(tag: String): Dialog {
-        await { ShadowDialog.getShownDialogs().any { it is ComponentDialog && it.isShowing && count(it, tag) == 1 } }
-        return ShadowDialog.getShownDialogs().last { it is ComponentDialog && it.isShowing && count(it, tag) == 1 }
+        await { dialogsSnapshot().any { it is ComponentDialog && it.isShowing && count(it, tag) == 1 } }
+        return dialogsSnapshot().last { it is ComponentDialog && it.isShowing && count(it, tag) == 1 }
     }
 
     private fun savedDialog() = dialogWithTag("diagnostic-result-dialog")
@@ -412,9 +420,9 @@ class A2uiDiagnosticOriginShareIntegrationTest {
                 DiagnosticLogActions.hostResumed(other)
             }
             release.countDown()
-            await { ShadowDialog.getShownDialogs().any { dialog -> dialog is ComponentDialog && dialog.isShowing &&
+            await { dialogsSnapshot().any { dialog -> dialog is ComponentDialog && dialog.isShowing &&
                 belongsToActivity(dialog, other) && count(dialog, "diagnostic-error-dialog") == 1 } }
-            val result = ShadowDialog.getShownDialogs().last { dialog -> dialog is ComponentDialog && dialog.isShowing &&
+            val result = dialogsSnapshot().last { dialog -> dialog is ComponentDialog && dialog.isShowing &&
                 belongsToActivity(dialog, other) && count(dialog, "diagnostic-error-dialog") == 1 }
             assertFalse("recovery must not acknowledge the error", DiagnosticLogActions.runWhenIdle {})
             compose.onNode(hasTestTag("diagnostic-error-message") and inDialog(result), useUnmergedTree = true)
@@ -462,11 +470,6 @@ class A2uiDiagnosticOriginShareIntegrationTest {
         other.setTheme(R.style.Theme_TiPlayNative)
         next.setup().visible()
         var receivingLog: DiagnosticLogDialog? = null
-        fun dialogsSnapshot(): List<Dialog> {
-            var snapshot: List<Dialog> = emptyList()
-            compose.runOnUiThread { snapshot = ShadowDialog.getShownDialogs().toList() }
-            return snapshot
-        }
         try {
             recordStage("show-receiver")
             compose.runOnUiThread {
@@ -653,9 +656,9 @@ class A2uiDiagnosticOriginShareIntegrationTest {
                 DiagnosticLogActions.hostPaused(activity)
                 controller.pause()
             }
-            await { ShadowDialog.getShownDialogs().any { dialog -> dialog.isShowing && belongsToActivity(dialog, next.get()) &&
+            await { dialogsSnapshot().any { dialog -> dialog.isShowing && belongsToActivity(dialog, next.get()) &&
                 dialog is ComponentDialog && count(dialog, "diagnostic-error-dialog") == 1 } }
-            val result = ShadowDialog.getShownDialogs().last { dialog -> dialog.isShowing && belongsToActivity(dialog, next.get()) &&
+            val result = dialogsSnapshot().last { dialog -> dialog.isShowing && belongsToActivity(dialog, next.get()) &&
                 dialog is ComponentDialog && count(dialog, "diagnostic-error-dialog") == 1 }
             assertTrue("handoff must leave the source window open", source.isShowing)
             assertEquals("the old inline message must be retired", 0, count(source, "diagnostic-log-share-feedback"))
@@ -689,9 +692,9 @@ class A2uiDiagnosticOriginShareIntegrationTest {
             }
             release.countDown()
             await { !DiagnosticLogActions.busy }
-            await { ShadowDialog.getShownDialogs().any { dialog -> dialog.isShowing && belongsToActivity(dialog, next.get()) &&
+            await { dialogsSnapshot().any { dialog -> dialog.isShowing && belongsToActivity(dialog, next.get()) &&
                 (dialog is ComponentDialog && count(dialog, "diagnostic-error-dialog") == 1) } }
-            val result = ShadowDialog.getShownDialogs().last { dialog -> dialog.isShowing && belongsToActivity(dialog, next.get()) &&
+            val result = dialogsSnapshot().last { dialog -> dialog.isShowing && belongsToActivity(dialog, next.get()) &&
                 (dialog is ComponentDialog && count(dialog, "diagnostic-error-dialog") == 1) }
             assertFalse("the old host must not consume the retained error", DiagnosticLogActions.runWhenIdle {})
             assertEquals("an error without a report cannot start a chooser", 0, activity.chooserAttempts.get())
@@ -717,7 +720,7 @@ class A2uiDiagnosticOriginShareIntegrationTest {
         compose.runOnUiThread { activity.rejectChooser = true }
         click(source, "diagnostic-log-share")
         await { activity.chooserAttempts.get() == 1 }
-        await { ShadowDialog.getShownDialogs().none { it is ComponentDialog && it !== source && it.isShowing } }
+        await { dialogsSnapshot().none { it is ComponentDialog && it !== source && it.isShowing } }
         assertTrue("source must be visible after failed chooser", requireNotNull(source.window).decorView.isShown)
         feedbackBelow(source, "diagnostic-log-share")
         assertEquals(DiagnosticLogAction.SHARE, actions.get())
@@ -853,7 +856,7 @@ class A2uiDiagnosticOriginShareIntegrationTest {
         compose.runOnUiThread { activity.rejectChooser = true }
         click(source, "diagnostic-log-stop-share")
         await { activity.chooserAttempts.get() == 1 }
-        await { ShadowDialog.getShownDialogs().none { it is ComponentDialog && it !== source && it.isShowing } }
+        await { dialogsSnapshot().none { it is ComponentDialog && it !== source && it.isShowing } }
         assertTrue("source must be visible after failed chooser", requireNotNull(source.window).decorView.isShown)
         feedbackBelow(source, "diagnostic-log-stop-share")
         val trigger = compose.onNode(hasTestTag("diagnostic-log-stop-share") and inDialog(source), useUnmergedTree = true)
