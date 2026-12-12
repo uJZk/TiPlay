@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_system_settings_unavailable">No se pueden abrir los ajustes del sistema en este dispositivo.</string>
+</resources>

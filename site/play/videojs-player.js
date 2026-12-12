@@ -163,7 +163,7 @@ export function createAudioPlayer(layer, { lang = 'en', stop = () => {},
   update();
   return { element: player.element, surface: player.surface, media, update,
     error: () => failure || media.error,
-    fail(message) { failure = { message }; text(errorLabel, message); },
+    fail(message, silent = false) { failure = { message }; text(errorLabel, silent ? null : message); },
     dispose() {
       if (disposed) return; disposed = true; player.dispose();
       previousButton.removeEventListener('click', previous); nextButton.removeEventListener('click', next);
@@ -262,11 +262,11 @@ export function createVideoPlayer(layer, { lang, stop, stopText, signal, onCanva
   return {
     element, surface, media,
     error: () => failure || media.error,
-    fail(message) {
+    fail(message, silent = false) {
       failure = { message };
       media.pause();
       const error = locale.querySelector('.airplay-error');
-      error.textContent = message; error.hidden = false;
+      error.textContent = silent ? '' : message; error.hidden = silent;
     },
     async source(src, type, sourceOptions) {
       const serial = ++sourceSerial;

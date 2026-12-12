@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_location_approximate">تم السماح بالموقع التقريبي. اسمح بالموقع الدقيق إذا لزم الأمر.</string>
+    <string name="onboarding_location_incomplete">لم يُمنح إذن الموقع بالكامل.</string>
+</resources>

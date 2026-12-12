@@ -1,7 +1,6 @@
 package com.shilapi.xcertplay
 
 import android.Manifest
-import android.os.Build
 
 /**
  * Runtime permissions a wired CarPlay start needs per Android release. On Android 17 the iPhone's
@@ -11,6 +10,6 @@ import android.os.Build
  * cannot be relied on to stay exempt (see [WirelessPermissions]).
  */
 internal object WiredPermissions {
-    fun required(sdkInt: Int): List<String> =
-        if (sdkInt >= Build.VERSION_CODES.CINNAMON_BUN) listOf(Manifest.permission.ACCESS_LOCAL_NETWORK) else emptyList()
+    fun required(sdkInt: Int, targetSdk: Int, defined: () -> Boolean): List<String> =
+        LocalNetworkPermission.requiredForConnection(sdkInt, targetSdk, defined)
 }

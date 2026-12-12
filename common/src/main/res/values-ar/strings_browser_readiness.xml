@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_browser_connected">المتصفح متصل</string>
+    <string name="settings_browser_video_probing">المتصفح متصل، جارٍ التحقق من الفيديو</string>
+    <string name="settings_browser_video_unsupported">المتصفح متصل، فيديو CarPlay غير متاح</string>
+    <string name="settings_airplay_mirror_codec_unavailable">المتصفح متصل، لكن انعكاس الشاشة عبر AirPlay غير متاح.</string>
+</resources>

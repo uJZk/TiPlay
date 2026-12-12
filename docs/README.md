@@ -14,6 +14,8 @@ Start with the [English README](../README.md) or [简体中文](../README.zh-CN.
 
 ## Development
 
+- [Code and naming standards](Code-standards.md): design, implementation, diagnostics, user-facing text and verification.
+- [Android A2UI](Android-A2UI.md): Android UI boundaries, renderer evaluation and migration acceptance.
 - [Build](Build.md) and [Windows containers](Wlsc.md): toolchain, runtime identity, signing and updates.
 - [Audio evidence](Audio-evidence.md): Debug trigger/waveform capture, extraction and CPU attribution limits.
 - [Audio tempo](Audio-tempo.md): live audio buffering, decoder priority, AVPlayer URL playback ownership and verification limits.
@@ -22,7 +24,8 @@ Start with the [English README](../README.md) or [简体中文](../README.zh-CN.
 - [Robustness](Robustness.md): ownership, cancellation, bounded recovery and audit remediation.
 - [AirPlay startup audit](AirPlay-startup-audit.md): Android service publication, browser readiness, lock order, first-presentation delivery and evidence limits.
 - [Geolocation](Geolocation.md): browser coordinate evidence, Android conversion and detection and iPhone forwarding.
-- [Testing](Testing.md) and [Todo](Todo.md): automated checks and pending physical acceptance.
+- [Testing](Testing.md), [Android refactor checks](Testing-Android-refactor.md) and [Todo](Todo.md): automated checks and pending physical acceptance.
+- [Configuration validation](Configuration-validation.md): receiver combinations, status messages and device acceptance matrix.
 - [CarPlay DataChannel contract](CarPlay-DataChannel.md): reliable WebRTC transport, SRP-authenticated SDP binding, framing/credit and independent timing.
 - [WebRTC roadmap](WebRTC-roadmap.md): formal root deployment, four playback profiles, preserved experimental playback/source-cadence evidence and remaining physical acceptance.
 - [Upstream](Upstream.md): dependencies, provenance and merge policy.

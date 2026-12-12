@@ -65,6 +65,8 @@ class CarPlayHostDisplaySizeTest {
     }
 
     @After fun tearDown() {
+        // Tests that invoke onResume directly must also release its diagnostic host.
+        DiagnosticLogActions.hostPaused(activity)
         (getField("shuttingDown") as AtomicBoolean).set(true)
         (getField("mainHandler") as Handler).removeCallbacksAndMessages(null)
         AirPlayPersistence.overlaySettingsListener = null

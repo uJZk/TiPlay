@@ -9,6 +9,9 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.UUID
 
+/** A temporary trace may remain; do not expose paths or original exception messages. */
+internal class DiagnosticTraceCleanupFailed : IOException("Diagnostic trace cleanup failed")
+
 /** Preserves one system-provided trace for an explicitly requested Debug export. */
 internal object NativeCrashDiagnostics {
     internal const val MAX_TRACE_BYTES = 8L * 1024 * 1024
@@ -32,10 +35,20 @@ internal object NativeCrashDiagnostics {
         val attachments: Map<String, File>,
         val summary: String,
         private val directory: File? = null,
+        private val deleteTree: (File) -> Boolean = { it.deleteRecursively() },
     ) : Closeable {
-        override fun close() {
-            // Cleanup cannot replace the result of the diagnostic export.
-            runCatching { directory?.deleteRecursively() }
+        override fun close() = removeTraceDirectory(directory, deleteTree)
+    }
+
+    private fun removeTraceDirectory(directory: File?, deleteTree: (File) -> Boolean) {
+        if (directory == null) return
+        try {
+            if (directory.exists()) deleteTree(directory)
+            if (directory.exists()) throw DiagnosticTraceCleanupFailed()
+        } catch (error: DiagnosticTraceCleanupFailed) {
+            throw error
+        } catch (_: Exception) {
+            throw DiagnosticTraceCleanupFailed()
         }
     }
 
@@ -60,13 +73,14 @@ internal object NativeCrashDiagnostics {
         nowMillis: Long,
         mainProcessName: String,
         cacheRoot: File,
+        deleteTree: (File) -> Boolean = { it.deleteRecursively() },
         read: () -> List<Record>,
     ): Capture {
         var directory: File? = null
-        return safely(onFailure = { runCatching { directory?.deleteRecursively() } }) {
+        return safely(onFailure = { removeTraceDirectory(directory, deleteTree) }) {
             val root = File(cacheRoot, "native-crash-export-${UUID.randomUUID()}")
-            directory = root
             if (!root.mkdir()) throw IOException()
+            directory = root
             val trace = File(root, "trace.bin")
             var selected: Record? = null
             val outcome = if (sdkInt < MIN_API) Outcome("unsupported") else {
@@ -105,7 +119,7 @@ internal object NativeCrashDiagnostics {
             Capture(buildMap {
                 put("native-crash/info.txt", info)
                 if (outcome.status == "collected") put("native-crash/trace.bin", trace)
-            }, summary, root)
+            }, summary, root, deleteTree)
         }
     }
 
@@ -145,6 +159,8 @@ internal object NativeCrashDiagnostics {
 
     private inline fun safely(onFailure: () -> Unit = {}, action: () -> Capture): Capture = try {
         action()
+    } catch (error: DiagnosticTraceCleanupFailed) {
+        throw error
     } catch (error: Exception) {
         onFailure()
         Capture(emptyMap(), "Native crash trace status=unavailable error=${errorType(error)}")

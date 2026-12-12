@@ -853,6 +853,7 @@
     <string name="update_up_to_date">最新版です</string>
     <string name="update_download">更新をダウンロード</string>
     <string name="update_downloading">ダウンロード中 · %1$d%%</string>
+    <string name="update_downloading_indeterminate">ダウンロード中</string>
     <string name="update_verifying">検証しています…</string>
     <string name="update_install">%1$sをインストール</string>
     <string name="update_failed">更新に失敗しました</string>
@@ -984,4 +985,8 @@
     <string name="black_corner_overlay_value">%1$d dp</string>
     <string name="iphone_corner_mask_mode">iPhoneのマスク（実験的機能）</string>
 
+    <string name="settings_diagnostic_pending">保留中の診断結果を表示</string>
+    <string name="settings_browser_link_copy_failed">リンクをコピーできませんでした。もう一度お試しください。</string>
+    <string name="vpn_authorization_granted">VPN の許可が付与されました。</string>
+    <string name="vpn_authorization_not_granted">VPN は許可されていません。</string>
 </resources>

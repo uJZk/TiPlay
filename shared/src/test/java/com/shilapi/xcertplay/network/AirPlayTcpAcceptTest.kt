@@ -7,6 +7,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import java.net.InetAddress
 import java.net.Socket
 import java.util.concurrent.CountDownLatch
@@ -18,6 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger
 @Config(sdk = [29], manifest = Config.NONE)
 class AirPlayTcpAcceptTest {
     @Test fun bothAddressFamiliesReportOwnerAndOldCleanupPreservesNewListener() {
+        ShadowLog.clear()
         val service = Robolectric.buildService(CarPlayVpnService::class.java).create().get()
         val received = LinkedBlockingQueue<AirPlayTcpAccepted>()
         val address = InetAddress.getByName("127.0.0.1")
@@ -51,6 +53,14 @@ class AirPlayTcpAcceptTest {
                     assertSame(current, received.poll(2, TimeUnit.SECONDS)!!.listener)
                 }
             }
+            val accepted = ShadowLog.getLogsForTag("xcertplay-usb")
+                .map { it.msg }.filter { it.startsWith("airplay connection accepted") }
+            assertEquals(4, accepted.size)
+            // Check exact allowed messages without including endpoint values in failure output.
+            assertTrue(accepted.all { it == "airplay connection accepted family=IPv4" ||
+                it == "airplay connection accepted family=IPv6" })
+            assertEquals(2, accepted.count { it.endsWith("IPv4") })
+            assertEquals(2, accepted.count { it.endsWith("IPv6") })
             service.detachWireless(current)
             assertFalse(service.isAttached())
         } finally { service.detach() }

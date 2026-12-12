@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_hotspot_method_selected">已選擇此方法。</string>
+    <string name="settings_hotspot_method_failed">無法完成方法切換，請檢查目前選擇後重試。</string>
+</resources>

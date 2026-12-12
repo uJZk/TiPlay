@@ -1,11 +1,13 @@
 package com.shilapi.xcertplay
 
 import android.content.Context
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import com.shilapi.xcertplay.airplay.AirPlayIdentity
 import com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import org.junit.Assert.assertEquals
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -23,6 +25,7 @@ import org.robolectric.annotation.Implementation
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], manifest = Config.NONE, shadows = [HostConnectionSettingsRefreshTest.Bootstrap::class])
 class HostConnectionSettingsRefreshTest {
+    @get:Rule val compose = createEmptyComposeRule()
     private val app get() = RuntimeEnvironment.getApplication()
 
     @Before fun setUp() {
@@ -34,19 +37,37 @@ class HostConnectionSettingsRefreshTest {
         AirPlayPersistence.saveWirelessHotspotMode(app, WirelessHotspotMode.MANUAL)
         AirPlayPersistence.saveManualHotspotSsid(app, "Old car")
         val host = Robolectric.buildActivity(CarPlayHostActivity::class.java).setup()
-        assertEquals(WirelessHotspotMode.MANUAL, runtimeConfig(host.get()).wirelessHotspotMode)
+        try {
+            assertEquals(WirelessHotspotMode.MANUAL, runtimeConfig(host.get()).wirelessHotspotMode)
 
-        // The user switches to a car hotspot with another name while the projection screen lives on.
-        AirPlayPersistence.saveWirelessHotspotMode(app, WirelessHotspotMode.WIFI_P2P)
-        AirPlayPersistence.saveManualHotspotSsid(app, "New car")
-        AirPlayPersistence.saveWifiP2pPreferredChannel(app, 149)
+            // The user switches to a car hotspot with another name while the projection screen lives on.
+            AirPlayPersistence.saveWirelessHotspotMode(app, WirelessHotspotMode.WIFI_P2P)
+            AirPlayPersistence.saveManualHotspotSsid(app, "New car")
+            AirPlayPersistence.saveWifiP2pPreferredChannel(app, 149)
 
-        host.pause().resume()
+            host.pause().resume()
 
-        val config = runtimeConfig(host.get())
-        assertEquals(WirelessHotspotMode.WIFI_P2P, config.wirelessHotspotMode)
-        assertEquals("New car", config.manualHotspotSsid)
-        assertEquals(149, config.wifiP2pPreferredChannel)
+            val config = runtimeConfig(host.get())
+            assertEquals(WirelessHotspotMode.WIFI_P2P, config.wirelessHotspotMode)
+            assertEquals("New car", config.manualHotspotSsid)
+            assertEquals(149, config.wifiP2pPreferredChannel)
+        } finally {
+            host.pause().stop().destroy()
+        }
+    }
+
+    @Test fun phoneHostSchedulesUpdateOnEachResumeIncludingAfterBackground() {
+        val host = Robolectric.buildActivity(CarPlayHostActivity::class.java)
+        val calls = mutableListOf<Context>()
+        host.get().scheduleOpenUpdateCheck = { calls += it }
+        host.setup()
+        try {
+            assertEquals(listOf(app), calls)
+            host.pause().stop().restart().start().resume()
+            assertEquals(listOf(app, app), calls)
+        } finally {
+            host.pause().stop().destroy()
+        }
     }
 
     private fun runtimeConfig(host: CarPlayHostActivity): CarPlayRuntimeConfig {

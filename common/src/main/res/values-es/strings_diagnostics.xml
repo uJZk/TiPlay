@@ -4,7 +4,7 @@
     <string name="settings_hint_car_bluetooth_disconnected">No se detecta conexión de audio Bluetooth con el coche (A2DP/HFP). Conecta Android al coche en ajustes Bluetooth.</string>
     <string name="settings_hint_car_bluetooth_unknown">No se puede confirmar la conexión Bluetooth del coche. Revisa el permiso de dispositivos cercanos y los ajustes Bluetooth.</string>
     <string name="settings_hint_car_bluetooth_verify">Hay un dispositivo de audio Bluetooth conectado. Confirma que sea el coche en ajustes.</string>
-    <string name="settings_debug_mode_description">Registra todos los datos. Puede incluir información privada.</string>
+    <string name="settings_debug_mode_description">Los datos de depuración se registran sin ocultar y pueden incluir credenciales y contenido privado.</string>
     <string name="settings_hint_debug_enabled">El modo de depuración está activado. Puede afectar al rendimiento.</string>
     <string name="settings_capture_cleared">Finalizado y borrado.</string>
     <string name="settings_hint_iphone_car_audio">Comprueba que el iPhone esté conectado al audio del coche por Bluetooth. TiPlay ya no recibe ni reenvía audio de CarPlay.</string>
@@ -23,4 +23,8 @@
     <string name="settings_report_path_copied">Ruta copiada.</string>
     <string name="settings_report_open_folder_failed">No se puede abrir esta carpeta.</string>
     <string name="settings_logs_storage_unavailable">No se pudo preparar el informe. Libera espacio o vuelve a conectar el almacenamiento externo e inténtalo de nuevo.</string>
+    <string name="settings_report_cleanup_failed">Informe guardado. No se pudieron borrar los datos de depuración.</string>
+    <string name="settings_report_cancelled">Cancelado.</string>
+    <string name="settings_report_saved_cancelled">Informe guardado. Operación cancelada; se desconoce el estado de limpieza.</string>
+    <string name="settings_report_saved_incomplete">Informe guardado. Se desconoce el estado de limpieza.</string>
 </resources>

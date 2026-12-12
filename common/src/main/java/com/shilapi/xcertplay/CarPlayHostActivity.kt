@@ -65,6 +65,7 @@ import android.widget.Switch
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
@@ -118,6 +119,7 @@ import com.shilapi.xcertplay.transport.IphoneUsbMatcher
 import com.shilapi.xcertplay.transport.UsbDeviceId
 import com.shilapi.xcertplay.transport.VehicleSpeedLocationProvider
 import java.io.File
+import java.util.UUID
 import java.util.ArrayDeque
 import java.util.Locale
 import java.util.concurrent.ExecutorService
@@ -133,6 +135,8 @@ import kotlin.math.roundToInt
  * Apple devices are discovered by vendor ID; CH341 uses the configured VID/PID below.
  */
 class CarPlayHostActivity : ComponentActivity() {
+    internal var scheduleOpenUpdateCheck: (Context) -> Unit =
+        com.shilapi.xcertplay.update.BackgroundUpdateScheduler::schedule
     private data class SettingsBaseline(
         val safeAreaRects: MutableMap<DisplaySize, SafeAreaRect?>,
         val customIconBytes: ByteArray?,
@@ -178,7 +182,10 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     // CH341 USB\VID_1A86&PID_5512&REV_0304 is the deployment-supplied bridge identity.
-    private fun createRuntimeConfig(): CarPlayRuntimeConfig = CarPlayRuntimeConfig(
+    private fun createRuntimeConfig(): CarPlayRuntimeConfig {
+        val phoneBrowser = !headUnitIntegrations()
+        val existingSecurity = BrowserExistingWifiSettings.loadSecurity(this)
+        return CarPlayRuntimeConfig(
         mfiTarget = mfiTarget,
         ch341Devices = if (mfiTarget == MfiTarget.USB_CH341) {
             listOf(UsbDeviceId(0x1a86, 0x5512))
@@ -216,17 +223,20 @@ class CarPlayHostActivity : ComponentActivity() {
         wirelessHotspotMode = wirelessHotspotMode,
         wifiP2pPreferredChannel = AirPlayPersistence.loadWifiP2pPreferredChannel(this),
         manualHotspotSsid = manualHotspotSsid,
-        manualHotspotPassphrase = manualHotspotPassphrase,
+        manualHotspotPassphrase = if (phoneBrowser && manualHotspotSecurity == ManualHotspotSecurity.OPEN)
+            "" else manualHotspotPassphrase,
         manualHotspotBand = manualHotspotBand,
         manualHotspotChannel = manualHotspotChannel,
         manualHotspotSecurity = manualHotspotSecurity,
         existingWifiSsid = existingWifiSsid,
-        existingWifiPassphrase = existingWifiPassphrase,
-        existingWifiSecurity = BrowserExistingWifiSettings.loadSecurity(this),
+        existingWifiPassphrase = if (phoneBrowser && existingSecurity == ManualHotspotSecurity.OPEN)
+            "" else existingWifiPassphrase,
+        existingWifiSecurity = existingSecurity,
         locationReportingEnabled = locationForwardingEnabled(),
-        headUnitIntegrations = headUnitIntegrations(),
+        headUnitIntegrations = !phoneBrowser,
         availableCurrentMilliAmps = AirPlayPersistence.loadUsbChargingCurrent(this).milliAmps,
-    )
+        )
+    }
 
     // Phone + browser mode: no BYD vehicle data, outputs, dashboard map or wheel keys, whatever a head unit saved.
     private fun locationForwardingEnabled(): Boolean = if (headUnitIntegrations()) locationReportingEnabled
@@ -259,7 +269,7 @@ class CarPlayHostActivity : ComponentActivity() {
         override fun onBrowserViewport(viewport: com.shilapi.xcertplay.web.BrowserViewport) {
             // TeslaBrowserLink already delivers this callback on the main thread.
             if (!headUnitIntegrations() && !shuttingDown.get()) {
-                val ready = TeslaBrowserLink.readyViewport() ?: return
+                val ready = TeslaBrowserLink.readyViewport() ?: run { updateDebugOverlays(); return }
                 val browserHevc = ready.videoCapabilities?.hevc == true
                 val codecChanged = hevcEnabled != browserHevc
                 hevcEnabled = browserHevc
@@ -313,47 +323,302 @@ class CarPlayHostActivity : ComponentActivity() {
             browserMainPage?.refresh()
         }
     }
+    // The existing wireless launcher and the phone local-network action share
+    // one Activity-owned ticket; system settings hold a separate identity lease.
+    private val sharedWirelessPermissionGate = FirstUseRuntimePermissionGate()
+    private var activeWirelessTicket: FirstUseRuntimePermissionGate.Ticket? = null
+    private var activeLocalRuntimeTicket: FirstUseRuntimePermissionGate.Ticket? = null
+    // Recreated Activities never restore a busy gate or an old request ticket.
+    private var restoredPermissionOrigin: BrowserPermissionOrigin? = null
+    private var restoredLocalNetworkUncertain = false
+    private var restoredWirelessStartCheck = false
+    // Only automatic continuation of a restored request is suppressed; explicit user retry clears it.
+    private var restoredStartupNoWirelessPrompt = false
+    private var localSettingsOwner: Any? = null
+    private var localSettingsFocus: ((Boolean) -> Unit)? = null
+    private var deferredWirelessPermissionStart = false
+    private var deferredWirelessRequiredUserRequest = false
+    private val localRuntimeLaunchers = mutableSetOf<ActivityResultLauncher<Array<String>>>()
+    private val sharedRuntimeLaunchers = mutableSetOf<ActivityResultLauncher<Array<String>>>()
+    private val localSettingsLaunchers = mutableSetOf<ActivityResultLauncher<Intent>>()
+    // Keep the stable launcher registered for results restored from an older Activity instance.
+    // New requests below use request-specific registry keys and tickets.
     private val wirelessPermissions =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-            awaitingWirelessPermissions = false
-            if (!headUnitIntegrations()) CarBluetoothConnection.permissionsChanged(this)
-            browserMainPage?.refresh()
-            val microphoneGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-            val microphoneChanged = microphoneAvailable != microphoneGranted
-            microphoneAvailable = microphoneGranted
-            if (microphoneGranted) microphonePermissionResolved = true
-            if (microphoneChanged && browserConnectionRequested && controller != null) restartCarPlay("Microphone permission changed")
-            else if (!headUnitIntegrations() && controller != null) {
-                // A location grant from Advanced must enable foreground access without another reconnect.
-                ContextCompat.startForegroundService(this, Intent(this, DiPlaySessionService::class.java))
-            }
-            wirelessPermissionsReady = hasRequiredWirelessPermissions()
-            appendLog(
-                if (wirelessPermissionsReady) {
-                    "Wireless startup permissions granted"
-                } else {
-                    "Wireless startup permissions denied missing=" +
-                        missingWirelessPermissions().joinToString(",") { it.substringAfterLast('.') }
-                },
-            )
-            wirelessPermissionsRefused = !wirelessPermissionsReady
-            showMissingWirelessPermission()
-            updateHotspotStatusBlock()
-            maybeStartCarPlay()
-        }
-    private val wiredPermissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-            awaitingWiredPermissions = false
-            wiredPermissionsResolved = true
-            appendLog(
-                if (grants.values.all { it }) {
-                    "Wired startup permissions granted"
-                } else {
-                    "Local network access denied: Android 17 may drop the iPhone's AirPlay connection over USB"
-                },
-            )
-            requestStartupPrerequisites()
+            if (grants.isNotEmpty()) reconcileWirelessPermissionResult()
+            else {
+                awaitingWirelessPermissions = false
+                browserMainPage?.refresh()
+                updateHotspotStatusBlock()
+            }
         }
+
+    private fun onSharedWirelessResult(completion: FirstUseRuntimePermissionGate.Completion,
+        grants: Map<String, Boolean>) {
+        awaitingWirelessPermissions = false
+        if (completion.outcome != FirstUseRuntimePermissionGate.Outcome.MATCHED) {
+            browserMainPage?.refresh()
+            updateHotspotStatusBlock()
+            val origin = completion.ticket.owner as? BrowserPermissionOrigin
+            if (origin == BrowserPermissionOrigin.WIRELESS_STARTUP && wirelessEnabled) {
+                setConnectionStage(R.string.first_use_permission_canceled)
+            } else if (origin != null) browserMainPage?.reportPermissionState(origin)
+            finishDeferredWirelessPermissionStart(retry = false)
+            return
+        }
+        reconcileWirelessPermissionResult()
+        (completion.ticket.owner as? BrowserPermissionOrigin)?.let { browserMainPage?.reportPermissionState(it) }
+        finishDeferredWirelessPermissionStart(retry = hasRequiredWirelessPermissions() || grants.values.all { it })
+    }
+
+    /** Keep the existing wireless result side effects for a matched system result. */
+    private fun reconcileWirelessPermissionResult() {
+        if (!headUnitIntegrations()) CarBluetoothConnection.permissionsChanged(this)
+        browserMainPage?.refresh()
+        val microphoneGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val microphoneChanged = microphoneAvailable != microphoneGranted
+        microphoneAvailable = microphoneGranted
+        if (microphoneGranted) microphonePermissionResolved = true
+        if (microphoneChanged && browserConnectionRequested && controller != null) restartCarPlay("Microphone permission changed")
+        else if (!headUnitIntegrations() && controller != null) {
+            ContextCompat.startForegroundService(this, Intent(this, DiPlaySessionService::class.java))
+        }
+        wirelessPermissionsReady = hasRequiredWirelessPermissions()
+        appendLog(if (wirelessPermissionsReady) "Wireless startup permissions granted" else
+            "Wireless startup permissions denied missing=" +
+                missingWirelessPermissions().joinToString(",") { it.substringAfterLast('.') })
+        wirelessPermissionsRefused = !wirelessPermissionsReady
+        showMissingWirelessPermission()
+        updateHotspotStatusBlock()
+        maybeStartCarPlay()
+    }
+
+    /** Each request has a unique registry key, so late results cannot consume a newer ticket. */
+    private fun tryLaunchWirelessPermissions(permissions: Array<String>, origin: BrowserPermissionOrigin): RuntimePermissionLaunch {
+        if (localSettingsOwner != null) return RuntimePermissionLaunch.BUSY
+        val ticket = sharedWirelessPermissionGate.acquire(origin, permissions.toList())
+            ?: return RuntimePermissionLaunch.BUSY
+        activeWirelessTicket = ticket
+        var launcher: ActivityResultLauncher<Array<String>>? = null
+        return try {
+            val registered = activityResultRegistry.register("browser-shared-permission-${UUID.randomUUID()}",
+                ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+                try {
+                    sharedWirelessPermissionGate.complete(ticket, grants)?.let {
+                        if (activeWirelessTicket === ticket) activeWirelessTicket = null
+                        if (it.outcome == FirstUseRuntimePermissionGate.Outcome.MATCHED &&
+                            LocalNetworkPermission.PERMISSION in ticket.requested) {
+                            try { LocalNetworkPermission.markRequested(this) } catch (failure: Exception) {
+                                if (failure is java.util.concurrent.CancellationException) throw failure
+                                appendLog("Could not record local network permission request")
+                            }
+                        }
+                        // Only a real result for this iPhone request establishes request history.
+                        // A canceled, stale, or recreated request may be retried without guessing.
+                        if (it.outcome == FirstUseRuntimePermissionGate.Outcome.MATCHED &&
+                            ticket.owner == BrowserPermissionOrigin.IPHONE_BLUETOOTH &&
+                            ticket.requested == setOf(Manifest.permission.BLUETOOTH_CONNECT)) {
+                            try {
+                                getSharedPreferences("tiplay_permission_requests", MODE_PRIVATE).edit()
+                                    .putBoolean(Manifest.permission.BLUETOOTH_CONNECT, true).apply()
+                            } catch (failure: Exception) {
+                                if (failure is java.util.concurrent.CancellationException) throw failure
+                                android.util.Log.w("TiPlay", "Could not record Bluetooth permission request")
+                            }
+                        }
+                        onSharedWirelessResult(it, grants)
+                    }
+                } finally {
+                    launcher?.let { finished ->
+                        sharedRuntimeLaunchers.remove(finished)
+                        finished.unregister()
+                        Handler(Looper.getMainLooper()).post { finished.unregister() }
+                    }
+                }
+            }
+            launcher = registered
+            sharedRuntimeLaunchers.add(registered)
+            registered.launch(permissions)
+            if (origin != BrowserPermissionOrigin.WIRELESS_STARTUP) restoredStartupNoWirelessPrompt = false
+            RuntimePermissionLaunch.STARTED
+        } catch (failure: Exception) {
+            val cancelled = sharedWirelessPermissionGate.cancel(ticket)
+            if (!cancelled && origin != BrowserPermissionOrigin.WIRELESS_STARTUP) restoredStartupNoWirelessPrompt = false
+            if (cancelled && activeWirelessTicket === ticket) activeWirelessTicket = null
+            launcher?.let { sharedRuntimeLaunchers.remove(it); it.unregister() }
+            if (failure is java.util.concurrent.CancellationException) throw failure
+            if (cancelled) RuntimePermissionLaunch.FAILED else RuntimePermissionLaunch.STARTED
+        }
+    }
+
+    /** The settings page calls this only after a user-selected wireless/ALL mode commits. */
+    private fun resumeAfterExplicitWirelessModeSelection() {
+        if (!restoredStartupNoWirelessPrompt) return
+        restoredStartupNoWirelessPrompt = false
+        if (!isFinishing && !isDestroyed && !shuttingDown.get() && wirelessEnabled && browserConnectionRequested &&
+            !BrowserCarPlaySettings.disabled(this)) requestStartupPrerequisites()
+    }
+
+    /** A local-network request uses a request-specific key so a late result cannot consume another ticket. */
+    private fun launchLocalNetworkPermission(ticket: FirstUseRuntimePermissionGate.Ticket, permissions: Array<String>) {
+        activeLocalRuntimeTicket = ticket
+        var launcher: ActivityResultLauncher<Array<String>>? = null
+        try {
+            val registered = activityResultRegistry.register("browser-local-network-${UUID.randomUUID()}",
+                ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+                try {
+                    val completion = sharedWirelessPermissionGate.complete(ticket, grants)
+                    if (completion != null) {
+                        if (activeLocalRuntimeTicket === ticket) activeLocalRuntimeTicket = null
+                        if (completion.outcome == FirstUseRuntimePermissionGate.Outcome.MATCHED) {
+                            reconcileWirelessPermissionResult()
+                            val reported = browserMainPage?.localNetworkRuntimeResult(completion) == true
+                            if (!reported) {
+                                try { LocalNetworkPermission.markRequested(this) } catch (failure: Exception) {
+                                    if (failure is java.util.concurrent.CancellationException) throw failure
+                                    appendLog("Could not record local network permission request")
+                                }
+                            }
+                        } else {
+                            browserMainPage?.refresh()
+                            browserMainPage?.localNetworkRuntimeResult(completion)
+                        }
+                        finishDeferredWirelessPermissionStart(retry = completion.outcome == FirstUseRuntimePermissionGate.Outcome.MATCHED &&
+                            (hasRequiredWirelessPermissions() || grants.values.all { it }))
+                    }
+                } finally {
+                    launcher?.let { finished ->
+                        localRuntimeLaunchers.remove(finished)
+                        finished.unregister()
+                        Handler(Looper.getMainLooper()).post { finished.unregister() }
+                    }
+                }
+            }
+            launcher = registered
+            localRuntimeLaunchers.add(registered)
+            registered.launch(permissions)
+            restoredStartupNoWirelessPrompt = false
+        } catch (failure: Exception) {
+            if (activeLocalRuntimeTicket === ticket) activeLocalRuntimeTicket = null
+            launcher?.let { localRuntimeLaunchers.remove(it); it.unregister() }
+            throw failure
+        }
+    }
+
+    private fun acquireLocalNetworkSettings(owner: Any, onFocus: (Boolean) -> Unit): Boolean {
+        if (localSettingsOwner != null || sharedWirelessPermissionGate.busy) return false
+        localSettingsOwner = owner
+        localSettingsFocus = onFocus
+        return true
+    }
+
+    private fun releaseLocalNetworkSettings(owner: Any) {
+        if (localSettingsOwner !== owner) return
+        localSettingsOwner = null
+        localSettingsFocus = null
+        finishDeferredWirelessPermissionStart(retry = LocalNetworkPermission.state(this) != LocalNetworkPermission.State.DENIED)
+    }
+
+    /** Request-specific settings keys prevent a late return from consuming a newer request. */
+    private fun launchLocalNetworkSettings(intent: Intent, returned: () -> Unit) {
+        lateinit var launcher: ActivityResultLauncher<Intent>
+        launcher = activityResultRegistry.register("browser-local-settings-${UUID.randomUUID()}",
+            ActivityResultContracts.StartActivityForResult()) {
+            try { returned() } finally {
+                localSettingsLaunchers.remove(launcher)
+                launcher.unregister()
+                Handler(Looper.getMainLooper()).post { launcher.unregister() }
+            }
+        }
+        localSettingsLaunchers.add(launcher)
+        try {
+            launcher.launch(intent)
+            restoredStartupNoWirelessPrompt = false
+        } catch (failure: RuntimeException) {
+            localSettingsLaunchers.remove(launcher)
+            launcher.unregister()
+            throw failure
+        }
+    }
+
+    private fun finishDeferredWirelessPermissionStart(retry: Boolean) {
+        if (!deferredWirelessPermissionStart) return
+        val needsUserRequest = deferredWirelessRequiredUserRequest
+        deferredWirelessPermissionStart = false
+        deferredWirelessRequiredUserRequest = false
+        if (!retry) {
+            // Do not re-prompt immediately after a denial or cancellation.
+            if (!wirelessPermissionsRefused) setConnectionStage(R.string.first_use_permission_canceled)
+            return
+        }
+        mainHandler.post {
+            if (!isFinishing && !isDestroyed && !shuttingDown.get() && wirelessEnabled &&
+                (!needsUserRequest || browserConnectionRequested)) requestStartupPrerequisites()
+        }
+    }
+    /** A recreated Activity reports only effective state; the old request is retired. */
+    private fun showRestoredPermissionState() {
+        val origin = restoredPermissionOrigin ?: return
+        if (!hostAppearanceResumed || !hasWindowFocus() || isFinishing || isDestroyed) return
+        restoredPermissionOrigin = null
+        val localUncertain = restoredLocalNetworkUncertain
+        restoredLocalNetworkUncertain = false
+        val checkStartup = restoredWirelessStartCheck || deferredWirelessPermissionStart
+        restoredWirelessStartCheck = false
+        deferredWirelessPermissionStart = false
+        deferredWirelessRequiredUserRequest = false
+        wirelessPermissionsReady = !wirelessEnabled || hasRequiredWirelessPermissions()
+        browserMainPage?.refresh()
+        browserMainPage?.reportPermissionState(origin)
+        if (origin != BrowserPermissionOrigin.LOCAL_NETWORK && localUncertain &&
+            LocalNetworkPermission.state(this) == LocalNetworkPermission.State.DENIED) {
+            browserMainPage?.reportPermissionState(BrowserPermissionOrigin.LOCAL_NETWORK)
+        }
+        updateHotspotStatusBlock()
+        // Do not re-prompt or trust an old result. Continue only from current live state.
+        if (checkStartup && browserConnectionRequested && wirelessEnabled &&
+            !BrowserCarPlaySettings.disabled(this) && controller == null) {
+            // Continue microphone/location through the original prerequisite chain only when
+            // wireless is actually ready. Neither this pass nor its callbacks re-prompt old wireless.
+            restoredStartupNoWirelessPrompt = true
+            if (wirelessPermissionsReady) requestStartupPrerequisites() else {
+                wirelessPermissionsRefused = true
+                showMissingWirelessPermission()
+                deferredWirelessPermissionStart = true
+                deferredWirelessRequiredUserRequest = true
+            }
+        }
+    }
+
+    private val wiredPermissions =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions(), ::onWiredPermissionResult)
+
+    private fun onWiredPermissionResult(grants: Map<String, Boolean>) {
+        val expected = pendingWiredPermissions
+        if (!awaitingWiredPermissions || expected == null) return
+        awaitingWiredPermissions = false
+        pendingWiredPermissions = null
+        pendingWiredPermissionLaunch = null
+        showStartupPermissionLaunchFailure(wired = true, failed = false)
+        if (expected.isEmpty() || grants.keys != expected) {
+            // A canceled request is neither a grant nor a denial. Do not reopen it
+            // from subsequent automatic startup callbacks in this Activity session.
+            wiredPermissionCanceled = true
+            appendLog("Wired startup permission request canceled or incomplete")
+            requestStartupPrerequisites()
+            return
+        }
+        wiredPermissionCanceled = false
+        wiredPermissionsResolved = true
+        appendLog(
+            if (grants.values.all { it }) {
+                "Wired startup permissions granted"
+            } else {
+                "Local network access denied: Android 17 may drop the iPhone's AirPlay connection over USB"
+            },
+        )
+        requestStartupPrerequisites()
+    }
     private val microphonePermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             microphoneAvailable = granted
@@ -362,9 +627,28 @@ class CarPlayHostActivity : ComponentActivity() {
             requestStartupPrerequisites()
         }
     private val locationPermission =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions(), ::onLocationPermissionResult)
+
+    private fun onLocationPermissionResult(grants: Map<String, Boolean>) {
+            if (!awaitingLocationPermission) return
             awaitingLocationPermission = false
+            pendingLocationPermissionLaunch = null
+            showStartupPermissionLaunchFailure(wired = false, failed = false)
             locationPermissionAvailable = hasFineLocationPermission()
+            // A result can arrive after CarPlay was disabled while the system prompt was open.
+            if (!headUnitIntegrations() && BrowserCarPlaySettings.disabled(this)) return
+            if (grants.keys != setOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) {
+                // A canceled or malformed result is not the user's denial and must
+                // not turn off their saved setting or immediately re-open the prompt.
+                locationPermissionCanceled = !locationPermissionAvailable
+                appendLog("Location permission request canceled or incomplete")
+                updateResolutionMenu()
+                // Startup is still gated on location; expose the missing permission
+                // in the existing page-wide checklist so the user can resolve it.
+                browserMainPage?.refresh()
+                if (!menuOpen && locationPermissionAvailable) requestStartupPrerequisites()
+                return
+            }
             if (locationPermissionAvailable) {
                 appendLog("Location permission granted")
             } else if (locationReportingEnabled) {
@@ -623,6 +907,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var microphoneAvailable = false
     private var microphonePermissionResolved = false
     private var wirelessEnabled = false
+    private var connectionSettingsLoaded = false
     private var mfiTarget = MfiTarget.LOCAL
     private var mfiI2cPath = AirPlayPersistence.DEFAULT_MFI_I2C_PATH
     private var remoteMfiServer = ""
@@ -641,8 +926,15 @@ class CarPlayHostActivity : ComponentActivity() {
     private var awaitingWirelessPermissions = false
     private var wirelessPermissionsRefused = false
     private var awaitingWiredPermissions = false
+    private var pendingWiredPermissions: Set<String>? = null
+    private var pendingWiredPermissionLaunch: Any? = null
+    private var wiredPermissionCanceled = false
+    private var wiredPermissionLaunchFailed = false
     private var wiredPermissionsResolved = false
     private var awaitingLocationPermission = false
+    private var pendingLocationPermissionLaunch: Any? = null
+    private var locationPermissionCanceled = false
+    private var locationPermissionLaunchFailed = false
     private var vpnReady = false
     private var hotspotStatus = HotspotStatus(state = "off")
     private var diagnosticCaptureDialog: DiagnosticLogDialog? = null
@@ -889,6 +1181,13 @@ class CarPlayHostActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_TiPlayNative)
         super.onCreate(savedInstanceState)
+        wiredPermissionLaunchFailed = savedInstanceState?.getBoolean("wired_permission_launch_failed") == true
+        locationPermissionLaunchFailed = savedInstanceState?.getBoolean("location_permission_launch_failed") == true
+        restoredPermissionOrigin = savedInstanceState?.getString("browser_permission_origin")?.let { name ->
+            BrowserPermissionOrigin.values().firstOrNull { it.name == name }
+        }
+        restoredWirelessStartCheck = savedInstanceState?.getBoolean("browser_permission_start_check") == true
+        restoredLocalNetworkUncertain = savedInstanceState?.getBoolean("browser_permission_local_uncertain") == true
         BrowserSettingsPolicy.activate(this)
         NavigationWidgetUpdater.attach(applicationContext)
         CarPlayCallKeys.install(applicationContext) // its keys check the run mode when they arrive
@@ -977,6 +1276,9 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         if (reusedBackgroundSession) {
             updateDebugOverlays()
+        } else if (restoredPermissionOrigin != null) {
+            // Do not replay a permission request restored from a previous Activity.
+            restoredWirelessStartCheck = restoredWirelessStartCheck || browserConnectionRequested
         } else if (microphonePermissionResolved && (browserMainPage == null || browserConnectionRequested)) {
             requestStartupPrerequisites()
         } else if (browserMainPage == null) {
@@ -1045,6 +1347,7 @@ class CarPlayHostActivity : ComponentActivity() {
      * mode, hotspot and MFI settings that were current when this screen was first opened.
      */
     private fun loadConnectionSettings() {
+        connectionSettingsLoaded = false
         hideBydCallPopup = headUnitIntegrations() && AirPlayPersistence.loadHideBydCallPopup(this)
         wirelessEnabled = if (!headUnitIntegrations()) BrowserCarPlaySettings.wireless(this) else AirPlayPersistence.loadWirelessEnabled(this)
         mfiTarget = AirPlayPersistence.loadMfiTarget(this)
@@ -1053,6 +1356,7 @@ class CarPlayHostActivity : ComponentActivity() {
         remoteMfiToken = AirPlayPersistence.loadRemoteMfiToken(this)
         locationReportingEnabled = AirPlayPersistence.loadLocationReportingEnabled(this) &&
             (headUnitIntegrations() || !com.shilapi.xcertplay.location.BrowserLocationSettings.disabled(this))
+        if (!locationReportingEnabled) showStartupPermissionLaunchFailure(wired = false, failed = false)
         wirelessHotspotMode = AirPlayPersistence.loadWirelessHotspotMode(this)
         existingWifiSsid = AirPlayPersistence.loadExistingWifiSsid(this)
         existingWifiPassphrase = AirPlayPersistence.loadExistingWifiPassphrase(this)
@@ -1061,11 +1365,12 @@ class CarPlayHostActivity : ComponentActivity() {
         manualHotspotBand = AirPlayPersistence.loadManualHotspotBand(this)
         manualHotspotChannel = AirPlayPersistence.loadManualHotspotChannel(this)
         manualHotspotSecurity = AirPlayPersistence.loadManualHotspotSecurity(this)
+        connectionSettingsLoaded = true
     }
 
     private fun requestStartupPrerequisites() {
+        if (!headUnitIntegrations() && BrowserCarPlaySettings.disabled(this)) return
         if (!browserReadyForCarPlay()) return
-        if (!headUnitIntegrations() && BrowserCarPlayAudioSettings.disabled(this)) microphonePermissionResolved = true
         if (!microphonePermissionResolved && !BrowserCarPlayAudioSettings.disabled(this)) {
             microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
             return
@@ -1086,32 +1391,100 @@ class CarPlayHostActivity : ComponentActivity() {
      * is open. A refusal is logged and the start goes on: the USB network may still pass on some ROMs.
      */
     private fun requestWiredPermissions(): Boolean {
-        if (wiredPermissionsResolved) return false
-        val missing = (if (!headUnitIntegrations()) LocalNetworkPermission.required(this, true)
-            else WiredPermissions.required(Build.VERSION.SDK_INT))
-            .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (wiredPermissionsResolved || wiredPermissionCanceled) return false
+        val missing = WiredPermissions.required(Build.VERSION.SDK_INT, applicationInfo.targetSdkVersion) {
+            LocalNetworkPermission.isDefined(this)
+        }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isEmpty()) return false
-        if (!awaitingWiredPermissions) {
-            awaitingWiredPermissions = true
+        if (awaitingWiredPermissions) return true
+        return launchWiredPermissions(missing)
+    }
+
+    private fun launchWiredPermissions(missing: List<String>): Boolean {
+        val ticket = Any()
+        awaitingWiredPermissions = true
+        pendingWiredPermissions = missing.toSet()
+        pendingWiredPermissionLaunch = ticket
+        try {
             wiredPermissions.launch(missing.toTypedArray())
+        } catch (error: RuntimeException) {
+            if (error is java.util.concurrent.CancellationException) {
+                if (pendingWiredPermissionLaunch === ticket) {
+                    awaitingWiredPermissions = false
+                    pendingWiredPermissions = null
+                    pendingWiredPermissionLaunch = null
+                }
+                throw error
+            }
+            if (error !is ActivityNotFoundException && error !is SecurityException && error !is IllegalStateException) throw error
+            // A synchronous callback may already have completed this request (and
+            // even started another one) before the launcher throws.
+            if (pendingWiredPermissionLaunch !== ticket) return true
+            awaitingWiredPermissions = false
+            pendingWiredPermissions = null
+            pendingWiredPermissionLaunch = null
+            wiredPermissionCanceled = true
+            appendLog("Wired startup permission request unavailable: ${error.javaClass.simpleName}")
+            showStartupPermissionLaunchFailure(wired = true, failed = true)
+            browserMainPage?.refresh()
+            // Like an explicit denial, let USB startup proceed when possible.
+            return false
         }
+        if (pendingWiredPermissionLaunch === ticket) showStartupPermissionLaunchFailure(wired = true, failed = false)
         return true
     }
 
     private fun requestLocationPermission() {
-        if (locationPermissionAvailable || awaitingLocationPermission) return
+        if (locationPermissionAvailable || awaitingLocationPermission || locationPermissionCanceled) return
+        val ticket = Any()
         awaitingLocationPermission = true
-        locationPermission.launch(
-            arrayOf(
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION,
-            ),
-        )
+        pendingLocationPermissionLaunch = ticket
+        try {
+            locationPermission.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+        } catch (error: RuntimeException) {
+            if (error is java.util.concurrent.CancellationException) {
+                if (pendingLocationPermissionLaunch === ticket) {
+                    awaitingLocationPermission = false
+                    pendingLocationPermissionLaunch = null
+                }
+                throw error
+            }
+            if (error !is ActivityNotFoundException && error !is SecurityException && error !is IllegalStateException) throw error
+            if (pendingLocationPermissionLaunch !== ticket) return
+            awaitingLocationPermission = false
+            pendingLocationPermissionLaunch = null
+            locationPermissionAvailable = hasFineLocationPermission()
+            locationPermissionCanceled = !locationPermissionAvailable
+            appendLog("Location permission request unavailable: ${error.javaClass.simpleName}")
+            showStartupPermissionLaunchFailure(wired = false, failed = locationReportingEnabled && !locationPermissionAvailable)
+            updateResolutionMenu()
+            browserMainPage?.refresh()
+            if (!menuOpen && locationPermissionAvailable) requestStartupPrerequisites()
+            return
+        }
+        if (pendingLocationPermissionLaunch === ticket) showStartupPermissionLaunchFailure(wired = false, failed = false)
     }
 
     private fun hasFineLocationPermission(): Boolean =
         checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
+
+    private fun showStartupPermissionLaunchFailure(wired: Boolean, failed: Boolean) {
+        if (wired) wiredPermissionLaunchFailed = failed else locationPermissionLaunchFailed = failed
+        browserMainPage?.showStartupPermissionLaunchErrors(wiredPermissionLaunchFailed, locationPermissionLaunchFailed)
+    }
+
+    private fun observeWiredLocalNetworkState(state: LocalNetworkPermission.State) {
+        if (state != LocalNetworkPermission.State.DENIED) {
+            wiredPermissionCanceled = false
+            showStartupPermissionLaunchFailure(wired = true, failed = false)
+        }
+    }
 
     private fun requestVpnConsent() {
         if (awaitingVpnConsent) return
@@ -1185,6 +1558,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private fun requestWirelessPermissions() {
         val permissions = requiredWirelessPermissions()
         if (permissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
+            restoredStartupNoWirelessPrompt = false
             wirelessPermissionsReady = true
             updateHotspotStatusBlock()
             maybeStartCarPlay()
@@ -1192,8 +1566,32 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         wirelessPermissionsReady = false
         updateHotspotStatusBlock()
+        if (restoredStartupNoWirelessPrompt) {
+            wirelessPermissionsRefused = true
+            showMissingWirelessPermission()
+            deferredWirelessPermissionStart = true
+            deferredWirelessRequiredUserRequest = browserConnectionRequested
+            return
+        }
         awaitingWirelessPermissions = true
-        wirelessPermissions.launch(permissions.toTypedArray())
+        if (restoredPermissionOrigin != null) {
+            awaitingWirelessPermissions = false
+            deferredWirelessPermissionStart = true
+            deferredWirelessRequiredUserRequest = browserConnectionRequested
+            return
+        }
+        when (tryLaunchWirelessPermissions(permissions.toTypedArray(), BrowserPermissionOrigin.WIRELESS_STARTUP)) {
+            RuntimePermissionLaunch.STARTED -> Unit
+            RuntimePermissionLaunch.BUSY -> {
+                awaitingWirelessPermissions = false
+                deferredWirelessPermissionStart = true
+                deferredWirelessRequiredUserRequest = browserConnectionRequested
+            }
+            RuntimePermissionLaunch.FAILED -> {
+                awaitingWirelessPermissions = false
+                setConnectionStage(R.string.settings_logs_action_failed)
+            }
+        }
     }
 
     private fun hasRequiredWirelessPermissions(): Boolean =
@@ -1219,7 +1617,8 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun requiredWirelessPermissions(): List<String> =
-        LocalNetworkPermission.required(this, !headUnitIntegrations()) + WirelessPermissions.required(wirelessHotspotMode, Build.VERSION.SDK_INT)
+        LocalNetworkPermission.requiredForConnection(this) + WirelessPermissions.required(
+            wirelessHotspotMode, Build.VERSION.SDK_INT, phoneBrowser = !headUnitIntegrations())
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -1238,6 +1637,8 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         if (isIphoneUsbAttachment(intent) && !BrowserCarPlaySettings.disabled(this) &&
             BrowserCarPlaySettings.mode(this) != BrowserCarPlaySettings.Mode.WIRELESS) {
+            // A fresh physical attachment is an explicit opportunity to retry.
+            wiredPermissionCanceled = false
             browserConnectionRequested = true
             browserMainPage?.transportSelected(false)
             if (wirelessEnabled) {
@@ -1277,6 +1678,10 @@ class CarPlayHostActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        DiagnosticLogActions.hostResumed(this)
+        if (!headUnitIntegrations()) {
+            com.shilapi.xcertplay.update.BackgroundUpdateScheduler.scheduleSafely(applicationContext, scheduleOpenUpdateCheck)
+        }
         DiagnosticLogs.initialize(this)
         if (DiagnosticLogDialog.claimRestartPrompt()) {
             diagnosticCaptureDialog = DiagnosticLogDialog(this)
@@ -1334,7 +1739,13 @@ class CarPlayHostActivity : ComponentActivity() {
         // resumed, not recreated: refresh what that screen can change before it is used again.
         if (!menuOpen) loadConnectionSettings()
         locationPermissionAvailable = hasFineLocationPermission()
-        if (locationReportingEnabled && !locationPermissionAvailable && !menuOpen) {
+        if (locationPermissionAvailable) {
+            locationPermissionCanceled = false
+            showStartupPermissionLaunchFailure(wired = false, failed = false)
+        }
+        observeWiredLocalNetworkState(LocalNetworkPermission.state(this))
+        if (locationReportingEnabled && !locationPermissionAvailable && !menuOpen &&
+            (headUnitIntegrations() || !BrowserCarPlaySettings.disabled(this))) {
             requestLocationPermission()
         }
         wirelessPermissionsReady = !wirelessEnabled || hasRequiredWirelessPermissions()
@@ -1380,6 +1791,7 @@ class CarPlayHostActivity : ComponentActivity() {
             harmanFullscreenEnabled = savedHarmanFullscreen
         }
         maybeStartCarPlay()
+        showRestoredPermissionState()
         applyFullscreenMode()
         if (systemBarsChanged) refreshDisplaySizeAfterLayout()
         videoView?.post {
@@ -1908,7 +2320,9 @@ class CarPlayHostActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        localSettingsFocus?.invoke(hasFocus)
         if (hasFocus) {
+            showRestoredPermissionState()
             refreshConfiguration(source = ThemeModeDiagnostics.Source.WINDOW_FOCUS)
             applyFullscreenMode()
             onClusterLaunchTick()
@@ -1916,6 +2330,16 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("wired_permission_launch_failed", wiredPermissionLaunchFailed)
+        outState.putBoolean("location_permission_launch_failed", locationPermissionLaunchFailed)
+        val origin = (activeWirelessTicket?.owner as? BrowserPermissionOrigin)
+            ?: if (activeLocalRuntimeTicket != null || localSettingsOwner != null) BrowserPermissionOrigin.LOCAL_NETWORK
+            else restoredPermissionOrigin
+        origin?.let { outState.putString("browser_permission_origin", it.name) }
+        outState.putBoolean("browser_permission_local_uncertain", restoredLocalNetworkUncertain ||
+            activeLocalRuntimeTicket != null || localSettingsOwner != null ||
+            activeWirelessTicket?.requested?.contains(LocalNetworkPermission.PERMISSION) == true)
+        outState.putBoolean("browser_permission_start_check", restoredWirelessStartCheck || deferredWirelessPermissionStart)
         browserMainPage?.draft?.retain(outState)
         outState.putBoolean("browser_connection_requested", browserConnectionRequested)
         outState.putBoolean("carplay_night_active", darkMode)
@@ -1925,6 +2349,7 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        DiagnosticLogActions.hostPaused(this)
         browserMainPage?.applyPendingEdits()
         cancelTemporarySystemBars()
 
@@ -2031,6 +2456,16 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        localSettingsOwner = null
+        localSettingsFocus = null
+        activeWirelessTicket = null
+        activeLocalRuntimeTicket = null
+        localRuntimeLaunchers.toList().forEach { it.unregister() }
+        sharedRuntimeLaunchers.toList().forEach { it.unregister() }
+        localSettingsLaunchers.toList().forEach { it.unregister() }
+        localRuntimeLaunchers.clear()
+        sharedRuntimeLaunchers.clear()
+        localSettingsLaunchers.clear()
         diagnosticCaptureDialog?.close()
         cancelScreenReturnRecovery()
         browserCarPlayWatch?.close()
@@ -3058,7 +3493,7 @@ class CarPlayHostActivity : ComponentActivity() {
         content.addView(wirelessRowResult.rowView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
         content.addView(menuText(getString(R.string.settings_connection_mode_hint), 14f, MENU_SECONDARY))
         BrowserSettingsMenu.addBrowserLink(content, this) {
-            wirelessPermissions.launch(arrayOf(LocalNetworkPermission.PERMISSION))
+            tryLaunchWirelessPermissions(arrayOf(LocalNetworkPermission.PERMISSION), BrowserPermissionOrigin.LOCAL_NETWORK)
         }
 
         content.addView(
@@ -3618,6 +4053,7 @@ class CarPlayHostActivity : ComponentActivity() {
 
     private fun applyBrowserSettings() {
         if (headUnitIntegrations() || shuttingDown.get()) return
+        val wasLocationEnabled = locationReportingEnabled
         // Valid settings resume enabled CarPlay even from idle; the opt-out blocks startup and retries.
         browserConnectionRequested = !BrowserCarPlaySettings.disabled(this)
         if (!browserConnectionRequested) {
@@ -3632,6 +4068,7 @@ class CarPlayHostActivity : ComponentActivity() {
             browserConnectionProblem = null
         }
         loadPersistedSettings()
+        if (!wasLocationEnabled && locationReportingEnabled) locationPermissionCanceled = false
         browserMainPage?.refresh()
         if (controller != null) {
             restartCarPlay("Settings changed; reconnecting")
@@ -3640,20 +4077,41 @@ class CarPlayHostActivity : ComponentActivity() {
         updateDebugOverlays()
     }
 
+    /** A running controller keeps its original transport until it has been retired. */
+    private fun browserTransportForHint(): CarPlayTransport? {
+        if (isDestroyed || isFinishing || shuttingDown.get()) return null
+        val current = controller ?: CarPlayBackgroundSession.snapshot()?.controller
+        if (current != null) return if (current.isClosed()) null else current.configuredTransport()
+        // A session being adopted or torn down is not proof of either transport.
+        if (CarPlayBackgroundSession.hasSession() || !connectionSettingsLoaded) return null
+        return if (wirelessEnabled) CarPlayTransport.WIRELESS else CarPlayTransport.WIRED
+    }
+
     private fun buildBrowserSettingsMenu(): View {
         browserMainPage?.dispose()
         val draft = browserMainPage?.draft ?: BrowserConnectionDraft.load(this, browserMainState)
         val page = BrowserMainSettingsMenu(this, draft,
-            requestPermissions = { wirelessPermissions.launch(it) },
+            requestPermissions = { tryLaunchWirelessPermissions(it, BrowserPermissionOrigin.CAR_BLUETOOTH) },
+            tryRequestPermissions = ::tryLaunchWirelessPermissions,
+            onExplicitWirelessModeSelected = ::resumeAfterExplicitWirelessModeSelection,
+            localNetworkPermissionFactory = { current, refresh ->
+                BrowserLocalNetworkPermission(this, sharedWirelessPermissionGate, ::launchLocalNetworkPermission,
+                    { localSettingsOwner != null }, ::acquireLocalNetworkSettings, ::releaseLocalNetworkSettings,
+                    ::launchLocalNetworkSettings, current, refresh)
+            },
             advanced = { openAdditionalSettings(SettingsCategory.ADVANCED) },
+            openPendingDiagnostic = { id -> startActivity(CarPlaySettingsNavigation.pendingDiagnosticIntent(this, id)) },
             settingsChanged = ::applyBrowserSettings,
             chooseCarDevice = { carBluetoothSelection.select(it) },
+            browserSnapshotSource = TeslaBrowserLink::browserReadinessSnapshot,
+            browserTransportSource = ::browserTransportForHint,
             about = {
                 startActivity(Intent(this, DiPlayActivity::class.java).putExtra("page", "about")
                     .putExtra(CarPlaySettingsNavigation.MENU, true).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             },
         )
         browserMainPage = page
+        page.showStartupPermissionLaunchErrors(wiredPermissionLaunchFailed, locationPermissionLaunchFailed)
         resolutionValueView = null
         resolutionPreviewView = null
         hotspotStatusView = null // Product network hints are owned by the page, not upstream status prose.
@@ -3979,6 +4437,8 @@ class CarPlayHostActivity : ComponentActivity() {
     private fun onLocationReportingChanged(checked: Boolean) {
         if (locationReportingEnabled == checked) return
         locationReportingEnabled = checked
+        if (!checked) showStartupPermissionLaunchFailure(wired = false, failed = false)
+        if (checked) locationPermissionCanceled = false
         appendLog(
             "Location reporting ${if (locationReportingEnabled) "enabled" else "disabled"}; " +
                 "applies when settings close",
@@ -4686,7 +5146,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(8) },
         )
-        manualHotspotReadControls = LocalHotspotAutofill.attach(manualFields, section)
+        manualHotspotReadControls = LocalHotspotNativeAutofill.attach(manualFields, section)
         manualHotspotFields = manualFields
         manualHotspotErrorView = error
         val existingFields = LinearLayout(this).apply {
@@ -6196,6 +6656,11 @@ class CarPlayHostActivity : ComponentActivity() {
         if (!headUnitIntegrations() && BrowserCarPlaySettings.disabled(this)) return
         if (browserMainPage != null && !browserConnectionRequested) return
         if (shuttingDown.get()) return
+        // Permission and teardown callbacks can arrive while ordinary AirPlay owns the display.
+        if (!headUnitIntegrations() && controller == null && deferCarPlayRecoveryForAirPlay()) {
+            carPlayRebuildPendingAfterAirPlay = true
+            return
+        }
         if (CarPlayBackgroundSession.hasSession() && !CarPlayBackgroundSession.isOwner(this)) {
             if (!adoptBackgroundSession()) mainHandler.postDelayed({ maybeStartCarPlay() }, 500)
             return
@@ -6218,13 +6683,21 @@ class CarPlayHostActivity : ComponentActivity() {
         if (
             !transportReady ||
             !locationReady ||
-            !microphonePermissionResolved ||
+            (!microphonePermissionResolved && (headUnitIntegrations() || !BrowserCarPlayAudioSettings.disabled(this))) ||
             shuttingDown.get() ||
             menuOpen ||
             handshakeResetInProgress ||
             pendingDisplaySize != null ||
             controller != null
         ) {
+            return
+        }
+        // Permission, settings and USB callbacks can all reach this final start
+        // path. ALL mode may select wireless after USB is removed, so validate
+        // the saved network here as well as in the automatic retry path.
+        if (!headUnitIntegrations() && wirelessEnabled &&
+            BrowserConnectionDraft.load(this).copy(wireless = true).validationError() != null) {
+            updateDebugOverlays()
             return
         }
         if (awaitBrowserBluetoothRadio()) return
@@ -6395,7 +6868,9 @@ class CarPlayHostActivity : ComponentActivity() {
         if (shuttingDown.get() || menuOpen || handshakeResetInProgress) return
         if (awaitBrowserBluetoothRadio()) return
         clearBrowserBluetoothWait()
-        if (deferCarPlayRecoveryForAirPlay()) {
+        // Disabling must retire the CarPlay controller even while ordinary AirPlay owns the display.
+        if ((headUnitIntegrations() || !BrowserCarPlaySettings.disabled(this)) &&
+            deferCarPlayRecoveryForAirPlay()) {
             carPlayRebuildPendingAfterAirPlay = true
             return
         }
@@ -6447,9 +6922,15 @@ class CarPlayHostActivity : ComponentActivity() {
             runOnUiThread {
                 if (!shuttingDown.get() && generation == restartGeneration) {
                     handshakeResetInProgress = false
-                    // The display can rotate again while the old stack is closing. Use the
-                    // latest accepted size, and wait for any pending resize to settle first.
-                    maybeStartCarPlay()
+                    // A user can re-enable CarPlay while the old controller is closing and
+                    // ordinary AirPlay still owns the display. Resume only after the loan ends.
+                    if (!headUnitIntegrations() && !BrowserCarPlaySettings.disabled(this) &&
+                        deferCarPlayRecoveryForAirPlay()) {
+                        carPlayRebuildPendingAfterAirPlay = true
+                    } else {
+                        // Use the latest accepted size after any pending resize settles.
+                        maybeStartCarPlay()
+                    }
                 }
             }
         }
@@ -6999,6 +7480,10 @@ class CarPlayHostActivity : ComponentActivity() {
         val missingWireless = if (wirelessEnabled) requiredWirelessPermissions().filter {
             checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
         } else emptyList()
+        val networkConfigurationError = if (controller == null && !CarPlayBackgroundSession.hasSession() &&
+            !CarPlayBackgroundSession.active && activeScreenStreamTypes.isEmpty() &&
+            !headUnitIntegrations() && !BrowserCarPlaySettings.disabled(this) && wirelessEnabled)
+            BrowserConnectionDraft.load(this).copy(wireless = true).validationError() else null
         val requirement = if (controller != null) null else when {
             locationReportingEnabled && !hasFineLocationPermission() -> R.string.settings_hint_location
             wirelessEnabled && DiPlayPreferences.phoneAddress(this).isNullOrBlank() -> R.string.choose_your_iphone
@@ -7029,9 +7514,12 @@ class CarPlayHostActivity : ComponentActivity() {
             else -> browserConnectionProblem
         }
         TeslaBrowserLink.carPlayReceiver = mapOf("state" to phase)
+        val browserState = TeslaBrowserLink.browserReadiness()
+        browserMainPage?.showNetworkConfigurationError(networkConfigurationError)
         browserMainPage?.update(
             title, CarPlayBackgroundSession.active || activeScreenStreamTypes.isNotEmpty(),
-            browserReady = browserReadyForCarPlay(), problem = problem,
+            browserReady = browserState == BrowserCarPlayReadiness.State.READY, problem = problem,
+            browserState = browserState,
         )
         statusScrollView?.visibility = View.GONE
         connectionPanel?.visibility = if (activeScreenStreamTypes.isEmpty()) View.VISIBLE else View.GONE
@@ -7079,7 +7567,7 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun initializeSessionLog() {
-        sessionLog = DiagnosticLogs.initialize(this, AirPlayPersistence.loadDiagnosticLogLevel(this))
+        sessionLog = DiagnosticLogs.initialize(this)
         appendLog("CarPlay host Activity created")
     }
 

@@ -1,0 +1,7 @@
+<resources>
+    <string name="settings_network_pending_invalid">Завершите несохранённые настройки сети, прежде чем изменять этот параметр.</string>
+    <string name="settings_network_pending_conflict">Настройки сети изменены в другом месте. Откройте приложение заново и проверьте их перед сохранением.</string>
+    <string name="settings_network_restored_review">Изменения сети восстановлены, но не сохранены. Измените настройки этой сети, чтобы подтвердить их перед сохранением.</string>
+    <string name="settings_network_restored_selection">Некоторые восстановленные параметры подключения отличались от сохранённых. Показаны сохранённые параметры; проверьте их.</string>
+    <string name="settings_network_password_review">Сохранённый в черновике пароль мог устареть. Измените пароль перед сохранением.</string>
+</resources>

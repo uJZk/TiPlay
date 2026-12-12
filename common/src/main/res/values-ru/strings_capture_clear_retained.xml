@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_capture_clear_retained">Удалить сохранённые исходные файлы записи</string>
+    <string name="settings_capture_clear_retained_description">Удаляются только исходные файлы записи, сохранённые в этом приложении. Временные архивы отчётов и экспортированные отчёты могут содержать конфиденциальные данные и не удаляются. Разрешение на доступ к хранилищу не требуется.</string>
+    <string name="settings_capture_clear_retained_success">Сохранённые исходные файлы записи удалены.</string>
+    <string name="settings_capture_clear_retained_failed">Не удалось полностью удалить сохранённые исходные файлы записи. Повторите попытку.</string>
+    <string name="settings_capture_clear_retained_active">Остановите отладочную запись перед удалением сохранённых файлов.</string>
+    <string name="settings_capture_clear_retained_unavailable">Состояние записи недоступно. Повторите попытку позже.</string>
+    <string name="settings_capture_clear_retained_busy">Выполняется другая операция с журналами. Повторите попытку позже.</string>
+    <string name="settings_capture_clear_retained_unknown">Не удалось подтвердить удаление сохранённых исходных файлов записи. Проверьте и повторите попытку.</string>
+    <string name="settings_capture_stop_unknown">Не удалось подтвердить остановку записи или удаление сохранённых файлов. Проверьте состояние и повторите попытку.</string>
+</resources>

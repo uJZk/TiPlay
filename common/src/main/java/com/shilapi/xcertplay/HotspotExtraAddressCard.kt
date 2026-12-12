@@ -46,17 +46,24 @@ internal class HotspotExtraAddressCard(
     private val showEndpoint: Boolean = true,
     private val hintReporter: ((String, String?) -> Unit)? = null,
     private val showOperationalHints: () -> Boolean = { true },
-    private val browserReady: () -> Boolean = { false },
+    private val browserConnected: () -> Boolean = { false },
     private val operationFeedback: HotspotOperationFeedback? = null,
+    private val methodPicker: A2uiHotspotMethodView? = null,
+    private val isCurrentPage: () -> Boolean = { true },
 ) {
     data class Colors(val muted: Int, val warning: Int, val ready: Int)
 
     private val app = activity.applicationContext
     private var operation: HotspotOperationFeedback.Operation? = null
     private var probeToken: LatestSettingsProbe.Token? = null
+    fun disposeAuthorizationObservation() { operationFeedback?.disposePage() }
 
     fun build(parent: LinearLayout) {
         val method = HotspotExtraAddressSettings.method(app)
+        if (methodPicker != null) {
+            operationFeedback?.attachPage(activity, isCurrentPage)
+            operationFeedback?.cancelAuthorizationUnless(method)
+        }
         val address = HotspotExtraAddressSettings.address(app)
         val text = address.hostAddress.orEmpty()
         val current = note(activity.getString(R.string.settings_hotspot_address_checking)).apply {
@@ -67,8 +74,9 @@ internal class HotspotExtraAddressCard(
             setTextColor(colors.warning)
             visibility = View.GONE
         }
-        settingRow(parent, "${activity.getString(R.string.settings_browser_hotspot_address_repair)} · ${label(method)}", ::chooseMethod)
-        val methodResult = if (operationFeedback != null) note("").apply {
+        if (methodPicker == null)
+            settingRow(parent, "${activity.getString(R.string.settings_browser_hotspot_address_repair)} · ${label(method)}", ::chooseMethod)
+        val methodResult = if (operationFeedback != null && methodPicker == null) note("").apply {
             visibility = View.GONE
             tag = "hotspot_operation_result"
             parent.addView(this)
@@ -84,29 +92,75 @@ internal class HotspotExtraAddressCard(
         val status = note("").also(parent::addView)
         // Keep the probe anchor attached for repaired addresses too, without a duplicate address line.
         if (!showEndpoint || method != HotspotAddressMethod.NORMAL) parent.addView(current.apply { visibility = View.GONE })
-        val action = when (method) {
-            HotspotAddressMethod.SHIZUKU -> actionButton(parent, activity.getString(R.string.settings_hotspot_shizuku_allow)) {
-                operation = operationFeedback?.begin(HotspotOperationFeedback.Target.AUTHORIZATION, method)
-                allowShizuku()
+        fun checkAuthorizationRevoked(result: HotspotOperationFeedback.Operation?) {
+            Thread({
+                val revoked = runCatching { ShizukuSystem.running() && !ShizukuSystem.permissionGranted() }.getOrDefault(false)
+                activity.runOnUiThread {
+                    if (revoked && isCurrentPage() && status.isAttachedToWindow && result?.isCurrent() == true &&
+                        HotspotExtraAddressSettings.method(app) == method &&
+                        operationFeedback?.authorizationSucceeded(method) == true) clearOperation()
+                }
+            }, "tiplay-authorization-revocation-check").start()
+        }
+        fun authorize() {
+            operation = operationFeedback?.begin(HotspotOperationFeedback.Target.AUTHORIZATION, method)
+            val result = operation
+            when (method) {
+                HotspotAddressMethod.SHIZUKU -> if (methodPicker == null) allowShizuku()
+                    else operationFeedback?.startShizukuAuthorization(result)
+                HotspotAddressMethod.VPN -> if (methodPicker == null) allowVpn()
+                    else operationFeedback?.startVpnAuthorization(result)
+                else -> Unit
             }
-            HotspotAddressMethod.VPN -> actionButton(parent, activity.getString(R.string.settings_hotspot_vpn_allow)) {
-                operation = operationFeedback?.begin(HotspotOperationFeedback.Target.AUTHORIZATION, method)
-                allowVpn()
-            }
+        }
+        val actionLabel = when (method) {
+            HotspotAddressMethod.SHIZUKU -> R.string.settings_hotspot_shizuku_allow
+            HotspotAddressMethod.VPN -> R.string.settings_hotspot_vpn_allow
             else -> null
         }
-        val actionResult = if (operationFeedback != null && action != null) note("").apply {
+        val phoneAction = if (methodPicker != null && actionLabel != null) {
+            A2uiHotspotAuthorizationView(activity, method, actionLabel,
+                canInvoke = { isCurrentPage() && HotspotExtraAddressSettings.method(app) == method && showOperationalHints() },
+                onAction = ::authorize,
+                onDismiss = { _, lease ->
+                    val result = lease as? HotspotOperationFeedback.Operation
+                    if (result != null && result.isCurrent() && result === operationFeedback?.currentAuthorization(method) &&
+                        isCurrentPage() && HotspotExtraAddressSettings.method(app) == method)
+                        operationFeedback?.cancelAuthorization()
+                }).also { parent.addView(it.view, LinearLayout.LayoutParams(-1, -2)) }
+        } else null
+        val action: View? = when {
+            phoneAction != null -> phoneAction.view
+            actionLabel != null -> actionButton(parent, activity.getString(actionLabel), ::authorize)
+            else -> null
+        }
+        val actionResult = if (operationFeedback != null && action != null && phoneAction == null) note("").apply {
             visibility = View.GONE
             tag = "hotspot_authorization_result"
             parent.addView(this)
         } else null
-        if (methodResult != null) operationFeedback?.bind(methodResult, actionResult)
-        val refresh = { showStatus(method, status, action) }
+        val refresh = {
+            showStatus(method, status, action, phoneAction)
+            if (phoneAction != null && method == HotspotAddressMethod.SHIZUKU)
+                operationFeedback?.reconcileShizukuAvailability(HotspotExtraAddressKeeper.state)
+        }
+        operationFeedback?.bind(methodResult, actionResult, phoneAction?.let { control ->
+            { message ->
+                control.showFeedback(message.takeIf { operationFeedback?.owns(method) == true },
+                    operationFeedback?.currentAuthorization(method))
+                refresh()
+            }
+        })
         refresh()
         val keeperListener: (HotspotExtraAddressKeeper.State) -> Unit = {
             activity.runOnUiThread {
                 if (status.isAttachedToWindow) {
-                    if (!rootCheckInProgress.get()) clearOperation()
+                    if (phoneAction != null && operationFeedback?.authorizationSucceeded(method) == true &&
+                        method == HotspotAddressMethod.SHIZUKU &&
+                        HotspotExtraAddressKeeper.state == HotspotExtraAddressKeeper.State.ShizukuPermissionNeeded)
+                        checkAuthorizationRevoked(operationFeedback?.currentAuthorization(method))
+                    if (!rootCheckInProgress.get() &&
+                        !(phoneAction != null && operationFeedback?.ownsAuthorization(method) == true)) clearOperation()
                     refresh()
                     probe(current, blocked, method) // the address list changes with it
                 }
@@ -114,7 +168,8 @@ internal class HotspotExtraAddressCard(
         }
         val vpnListener: (HotspotAddressVpn.State) -> Unit = {
             activity.runOnUiThread { if (status.isAttachedToWindow) {
-                if (!rootCheckInProgress.get()) clearOperation()
+                if (!rootCheckInProgress.get() &&
+                    !(phoneAction != null && operationFeedback?.ownsAuthorization(method) == true)) clearOperation()
                 refresh()
             } }
         }
@@ -181,7 +236,7 @@ internal class HotspotExtraAddressCard(
         if (hintReporter != null) {
             current.visibility = View.GONE
             blocked.visibility = View.GONE
-            val relevant = showOperationalHints() && method == HotspotAddressMethod.NORMAL && !browserReady()
+            val relevant = showOperationalHints() && method == HotspotAddressMethod.NORMAL && !browserConnected()
             // Unknown/off switch state already has one precise instruction in the main network observation.
             val knownOn = com.shilapi.xcertplay.network.CarHotspotStatus.isEnabled(activity) == true
             val addresses = hotspot?.ipv4.orEmpty()
@@ -210,7 +265,7 @@ internal class HotspotExtraAddressCard(
             hotspot.ipv4.none(HotspotExtraAddress::isAllowed)) View.VISIBLE else View.GONE
     }
 
-    private fun showStatus(method: HotspotAddressMethod, line: TextView, action: Button?) {
+    private fun showStatus(method: HotspotAddressMethod, line: TextView, action: View?, phoneAction: A2uiHotspotAuthorizationView?) {
         var showAction = false
         val (text, color) = when {
             rootCheckInProgress.get() && hintReporter == null -> activity.getString(R.string.settings_hotspot_extra_address_root_checking) to colors.muted
@@ -239,12 +294,20 @@ internal class HotspotExtraAddressCard(
                 method != HotspotAddressMethod.VPN && !HotspotExtraAddressKeeper.running && !rootCheckInProgress.get() -> null
                 else -> text
             }
+            val runningFailure = operationFeedback?.hasIndependentRuntimeFailure(method) == true
             hintReporter.invoke("method", message.takeIf {
-                showOperationalHints() && !healthy && !waitingForHotspot && operationFeedback?.owns(method) != true
+                showOperationalHints() && !healthy && !waitingForHotspot &&
+                    (operationFeedback?.owns(method) != true || runningFailure)
             })
             line.visibility = View.GONE
         } else line.visibility = if (text == null) View.GONE else View.VISIBLE
-        action?.visibility = if (showAction && (hintReporter == null || showOperationalHints())) View.VISIBLE else View.GONE
+        val showHint = hintReporter == null || showOperationalHints()
+        val keepFeedback = phoneAction != null && operationFeedback?.ownsAuthorization(method) == true &&
+            operationFeedback.hasMessage
+        phoneAction?.setEnabled(showAction && showHint &&
+            (method == HotspotAddressMethod.VPN || operationFeedback?.authorizationSucceeded(method) != true) &&
+            operationFeedback?.authorizationPending(method) != true)
+        action?.visibility = if ((showAction || keepFeedback) && showHint) View.VISIBLE else View.GONE
     }
 
     private fun keeperStatus(state: HotspotExtraAddressKeeper.State): Pair<String, Int> = when (state) {
@@ -301,30 +364,80 @@ internal class HotspotExtraAddressCard(
      * Choosing a method again retries its permission step (root, Shizuku, VPN consent) and what stopped it (a ROM that
      * blocked Shizuku, a revoked VPN).
      */
-    private fun choose(next: HotspotAddressMethod, previous: HotspotAddressMethod) {
+    internal fun chooseFromPicker(next: HotspotAddressMethod, result: (HotspotAddressMethod, Int, Boolean) -> Unit,
+        currentChoice: () -> Boolean) {
+        // Match the inherited chooser: a root request already in progress blocks another method choice.
+        if (rootCheckInProgress.get()) {
+            result(HotspotExtraAddressSettings.method(app), R.string.settings_hotspot_extra_address_root_checking, true)
+            return
+        }
+        choose(next, HotspotExtraAddressSettings.method(app), result, currentChoice)
+    }
+
+    private fun choose(next: HotspotAddressMethod, previous: HotspotAddressMethod,
+        pickerResult: ((HotspotAddressMethod, Int, Boolean) -> Unit)? = null,
+        currentChoice: (() -> Boolean)? = null) {
         operation = operationFeedback?.begin(HotspotOperationFeedback.Target.METHOD, next)
-        if (next == HotspotAddressMethod.ROOT) return checkRootThenApply(previous)
-        apply(next, previous, retry = true)
+        if (next == HotspotAddressMethod.ROOT) return checkRootThenApply(previous, pickerResult)
+        val leftShizuku = try {
+            apply(next, previous, retry = true, picker = pickerResult != null)
+        } catch (cancelled: java.util.concurrent.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (pickerResult == null) throw failure
+            val saved = HotspotExtraAddressSettings.method(app)
+            if (previous == HotspotAddressMethod.SHIZUKU && saved == next &&
+                next != HotspotAddressMethod.SHIZUKU && next != HotspotAddressMethod.ROOT)
+                pickerResult(saved, R.string.settings_hotspot_shizuku_left, false)
+            pickerResult(saved, R.string.settings_hotspot_method_failed, true)
+            return
+        }
+        pickerResult?.invoke(next, if (leftShizuku) R.string.settings_hotspot_shizuku_left else R.string.settings_hotspot_method_selected, true)
         when (next) {
-            HotspotAddressMethod.VPN -> if (HotspotAddressVpn.state == HotspotAddressVpn.State.NeedsConsent) openVpnConsent()
-            HotspotAddressMethod.SHIZUKU -> requestShizukuIfNeeded(quiet = true)
+            HotspotAddressMethod.VPN -> if (HotspotAddressVpn.state == HotspotAddressVpn.State.NeedsConsent) {
+                var handoff: String? = null
+                openVpnConsent(
+                    onBeforeLaunch = if (pickerResult == null) null else { { handoff = methodPicker?.prepareSystemHandoff() } },
+                    onFailure = if (pickerResult == null) null else { {
+                        methodPicker?.cancelSystemHandoff(handoff)
+                        pickerResult(next, R.string.settings_hotspot_vpn_no_consent_screen, true)
+                    } },
+                )
+            }
+            HotspotAddressMethod.SHIZUKU -> {
+                val handoff = if (pickerResult == null) null else methodPicker?.prepareSystemHandoff()
+                requestShizukuIfNeeded(quiet = true,
+                    shouldPrompt = if (currentChoice == null) null else {
+                        { currentChoice() && HotspotExtraAddressSettings.method(app) == HotspotAddressMethod.SHIZUKU }
+                    },
+                    onNoPrompt = if (pickerResult == null) null else { { methodPicker?.cancelSystemHandoff(handoff) } },
+                    onFailure = if (pickerResult == null) null else { message ->
+                        if (HotspotExtraAddressSettings.method(app) == next) pickerResult(next, message, true)
+                    })
+            }
             else -> Unit
         }
     }
 
-    private fun apply(next: HotspotAddressMethod, previous: HotspotAddressMethod, retry: Boolean = false) {
+    private fun apply(next: HotspotAddressMethod, previous: HotspotAddressMethod, retry: Boolean = false, picker: Boolean = false): Boolean {
         HotspotExtraAddressSettings.saveMethod(app, next)
         HotspotExtraAddressSettings.sync(app, retry) // starts the new method, cleans up the old one
         // Root takes the address over (and removes it when the driver leaves Root), so only the others leave it behind.
-        if (previous == HotspotAddressMethod.SHIZUKU && next != HotspotAddressMethod.SHIZUKU && next != HotspotAddressMethod.ROOT) {
-            Toast.makeText(activity, R.string.settings_hotspot_shizuku_left, Toast.LENGTH_LONG).show()
-        }
+        val leftShizuku = previous == HotspotAddressMethod.SHIZUKU && next != HotspotAddressMethod.SHIZUKU && next != HotspotAddressMethod.ROOT
+        if (leftShizuku && !picker) Toast.makeText(activity, R.string.settings_hotspot_shizuku_left, Toast.LENGTH_LONG).show()
         rerender()
+        return leftShizuku
     }
 
-    private fun checkRootThenApply(previous: HotspotAddressMethod) {
-        if (!rootCheckInProgress.compareAndSet(false, true)) return
-        if (hintReporter != null) showOperation(R.string.settings_hotspot_extra_address_root_checking) else rerender()
+    private fun checkRootThenApply(previous: HotspotAddressMethod, pickerResult: ((HotspotAddressMethod, Int, Boolean) -> Unit)? = null) {
+        if (!rootCheckInProgress.compareAndSet(false, true)) {
+            pickerResult?.invoke(HotspotExtraAddressSettings.method(app), R.string.settings_hotspot_extra_address_root_checking, true)
+            return
+        }
+        if (pickerResult == null) {
+            if (hintReporter != null) showOperation(R.string.settings_hotspot_extra_address_root_checking) else rerender()
+        } else pickerResult(HotspotExtraAddressSettings.method(app), R.string.settings_hotspot_extra_address_root_checking, false)
+        val handoff = if (pickerResult == null) null else methodPicker?.prepareSystemHandoff()
         val result = operation
         // The first su call: the root manager may show its prompt, so it waits off the main thread.
         Thread({
@@ -342,15 +455,25 @@ internal class HotspotExtraAddressCard(
                     return@runOnUiThread
                 }
                 if (granted) {
-                    clearOperation()
-                    apply(HotspotAddressMethod.ROOT, previous, retry = true)
+                    try {
+                        clearOperation()
+                        apply(HotspotAddressMethod.ROOT, previous, retry = true, picker = pickerResult != null)
+                        pickerResult?.invoke(HotspotAddressMethod.ROOT, R.string.settings_hotspot_method_selected, true)
+                    } catch (cancelled: java.util.concurrent.CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        if (pickerResult == null) throw failure
+                        pickerResult(HotspotExtraAddressSettings.method(app), R.string.settings_hotspot_method_failed, true)
+                    }
                 } else {
-                    if (hintReporter != null) showOperation(R.string.settings_hotspot_extra_address_root_refused, result)
+                    if (pickerResult != null) pickerResult(HotspotExtraAddressSettings.method(app), R.string.settings_hotspot_extra_address_root_refused, true)
+                    else if (hintReporter != null) showOperation(R.string.settings_hotspot_extra_address_root_refused, result)
                     else {
                         Toast.makeText(activity, R.string.settings_hotspot_extra_address_root_refused, Toast.LENGTH_LONG).show()
                         rerender()
                     }
                 }
+                methodPicker?.completeSystemHandoff(handoff)
             }
         }, "tiplay-root-check").start()
     }
@@ -365,7 +488,7 @@ internal class HotspotExtraAddressCard(
      * Opens Android's VPN consent. Only after a sync found no other VPN and no wired CarPlay VPN, which the consent
      * would switch off.
      */
-    private fun openVpnConsent() {
+    private fun openVpnConsent(onFailure: (() -> Unit)? = null, onBeforeLaunch: (() -> Unit)? = null) {
         val consent = HotspotAddressVpn.consentIntent(activity)
         if (consent == null) {
             HotspotExtraAddressSettings.sync(app)
@@ -374,29 +497,47 @@ internal class HotspotExtraAddressCard(
         // Android identifies the requesting package through the result recipient.
         // The dialog records consent; the host resumes and starts the tunnel.
         try {
+            onBeforeLaunch?.invoke()
             activity.startActivityForResult(consent, VPN_CONSENT_REQUEST)
         } catch (_: ActivityNotFoundException) {
-            showOperation(R.string.settings_hotspot_vpn_no_consent_screen)
+            if (onFailure != null) onFailure() else showOperation(R.string.settings_hotspot_vpn_no_consent_screen)
+        } catch (failure: SecurityException) {
+            if (onFailure != null) onFailure() else throw failure
         }
     }
 
     private fun allowShizuku() = requestShizukuIfNeeded(quiet = false)
 
     /** Shizuku's own dialog, from a tap. Its answer reaches the keeper, which adds the address. */
-    private fun requestShizukuIfNeeded(quiet: Boolean) {
+    private fun requestShizukuIfNeeded(quiet: Boolean, onFailure: ((Int) -> Unit)? = null,
+        onNoPrompt: (() -> Unit)? = null, shouldPrompt: (() -> Boolean)? = null) {
         val result = operation
         Thread({
             val running = runCatching { ShizukuSystem.running() }.getOrDefault(false)
             val granted = running && runCatching { ShizukuSystem.permissionGranted() }.getOrDefault(false)
+            var prompted = false
+            var stale = false
             val message = when {
                 !running -> R.string.settings_hotspot_shizuku_not_running.takeUnless { quiet }
                 granted -> null
-                ShizukuSystem.permissionDeniedForGood() || !ShizukuSystem.requestPermission() -> R.string.settings_hotspot_shizuku_denied
-                else -> null
+                ShizukuSystem.permissionDeniedForGood() -> R.string.settings_hotspot_shizuku_denied
+                else -> {
+                    if (shouldPrompt != null && !shouldPrompt()) {
+                        stale = true
+                        null
+                    } else {
+                        prompted = ShizukuSystem.requestPermission()
+                        if (prompted) null else R.string.settings_hotspot_shizuku_denied
+                    }
+                }
             }
+            if (!prompted && onNoPrompt != null) activity.runOnUiThread { onNoPrompt() }
+            if (stale) return@Thread
             if (message == null) HotspotExtraAddressKeeper.checkNow()
             else activity.runOnUiThread {
-                if (!activity.isFinishing && !activity.isDestroyed) showOperation(message, result)
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    if (onFailure != null) onFailure(message) else showOperation(message, result)
+                }
             }
         }, "tiplay-shizuku-permission").start()
     }

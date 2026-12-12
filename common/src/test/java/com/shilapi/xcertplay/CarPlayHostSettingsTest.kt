@@ -60,6 +60,8 @@ class CarPlayHostSettingsTest {
     }
 
     @After fun tearDown() {
+        // Tests that invoke onResume directly must also release its diagnostic host.
+        DiagnosticLogActions.hostPaused(activity)
         (field("shuttingDown") as AtomicBoolean).set(true)
         (field("mainHandler") as Handler).removeCallbacksAndMessages(null)
         (field("teardownExecutor") as ExecutorService).shutdownNow()

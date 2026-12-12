@@ -91,4 +91,72 @@ class DiagnosticErrorTextTest {
             listOf("short-secret", "01:23", "private-host", "5000").forEach { assertFalse(safe, safe.contains(it)) }
         }
     }
+
+    @Test fun localPathsAreRemovedEvenWhenTheyContainSpacesAndNoQuery() {
+        val messages = listOf(
+            "open failed /storage/emulated/0/Movies/Alice Private/video.mp4: ENOSPC",
+            "open failed /data/user/0/com.example/files/diagnostics.txt",
+            "load failed /airplay-resource/AlicePrivate/video.m3u8",
+            """open failed C:\Users\Alice Private\video.mp4""",
+            "open failed \"/My Documents/private/video.mp4\"",
+        )
+        for (message in messages) {
+            val safe = DiagnosticErrorText.sanitize(message)
+            assertTrue(safe, safe.contains("[path]"))
+            listOf("Alice", "Private", "private", "video.mp4", "m3u8").forEach { assertFalse(safe, safe.contains(it)) }
+        }
+    }
+
+    @Test fun pathFilteringPreservesNonPathCodecTimesAndProtocolNames() {
+        val safe = "codec=H.264/HEVC at=12:34:56 id=42 airplay /info"
+        assertEquals(safe, DiagnosticErrorText.sanitize(safe))
+    }
+
+
+    @Test(timeout = 5_000) fun deeplySegmentedPathsDoNotOverflowTheRegexStack() {
+        // This remains below sanitize's 4096-character limit and overflowed Java's
+        // recursive matcher with the former path expression on a standard JVM stack.
+        val input = "open /" + "a/".repeat(2_000) + "x"
+        assertTrue(input.length <= 4_096)
+        assertEquals("open [path]", DiagnosticErrorText.sanitize(input))
+        val longer = "open /" + "a/".repeat(20_000) + "x"
+        assertEquals("open [path]", DiagnosticErrorText.redactLocalPaths(longer))
+    }
+
+    @Test(timeout = 5_000) fun unclosedLongQuotedInputDoesNotOverflowOrBacktrackRecursively() {
+        val input = "open \"/folder name/" + "a/".repeat(20_000) + "x"
+        assertEquals("open [path]", DiagnosticErrorText.redactLocalPaths(input))
+        assertEquals("open [path]", DiagnosticErrorText.sanitize("open \"/folder name/file name"))
+    }
+
+    @Test fun pathBoundariesPreserveProtocolAndCodecText() {
+        assertEquals("codec=H.264/HEVC airplay /info", DiagnosticErrorText.redactLocalPaths("codec=H.264/HEVC airplay /info"))
+        assertEquals("open [path]", DiagnosticErrorText.redactLocalPaths("open /a/"))
+        assertEquals("open [path]", DiagnosticErrorText.redactLocalPaths("open \"/folder name/file.mp4\""))
+        assertEquals("open [path]", DiagnosticErrorText.redactLocalPaths("open C:\\Users\\Alice\\file.mp4"))
+    }
+
+
+    @Test(timeout = 5_000) fun longQuotedValuesAndIpv6LikeInputDoNotOverflowSanitize() {
+        val quotedToken = "request token=\"" + "x".repeat(3_000)
+        val pairingValue = "request pairing code \"" + "x".repeat(3_000)
+        val malformedAddress = "request " + "a:".repeat(1_000) + "z"
+        assertTrue(quotedToken.length < 4_096 && pairingValue.length < 4_096 && malformedAddress.length < 4_096)
+        val token = DiagnosticErrorText.sanitize(quotedToken)
+        assertTrue(token, token.contains("token=[redacted]"))
+        assertFalse(token, token.contains("xxxxxxxx"))
+        val pairing = DiagnosticErrorText.sanitize(pairingValue)
+        assertTrue(pairing, pairing.contains("pairing code=[redacted]"))
+        assertFalse(pairing, pairing.contains("xxxxxxxx"))
+        assertTrue(DiagnosticErrorText.sanitize(malformedAddress).length <= 240)
+    }
+
+    @Test fun ipv6CompressionAndRelativeResourcesRemainRedacted() {
+        val line = DiagnosticErrorText.sanitize("failed /media/track?code=sample 2001:db8::1 fe80::1234%wlan0 [::1]:8080")
+        assertFalse(line, line.contains("media/track"))
+        assertFalse(line, line.contains("2001:db8"))
+        assertFalse(line, line.contains("fe80::"))
+        assertFalse(line, line.contains("::1"))
+    }
+
 }

@@ -411,9 +411,10 @@ class CarPlayController(
             if (!isCurrentSession(session)) return
             if (replacement) restoreDashboardContent(session)
             if (!isCurrentSession(session)) return
-            debugLog(
+            debugSensitiveLog(
                 "AirPlay session active controller=${session.controllerId ?: "unknown"} " +
                     "peer=${session.host}",
+                "AirPlay session active controllerPresent=${session.controllerId != null} peerPresent=${session.host.isNotEmpty()}",
             )
             if (!isCurrentSession(session)) return
             uiListener?.onSessionActive(session)
@@ -445,12 +446,13 @@ class CarPlayController(
                     if (wasPlaying && activeSession == null) playbackListener?.invoke(false)
                 }
             }
-            debugLog("AirPlay session ended peer=${session.host}")
+            debugSensitiveLog("AirPlay session ended peer=${session.host}",
+                "AirPlay session ended peerPresent=${session.host.isNotEmpty()}")
             uiListener?.onSessionEnded(session)
         }
 
         override fun onTransportError(message: String) {
-            debugLog("AirPlay transport error: $message")
+            debugSensitiveLog("AirPlay transport error: $message", "AirPlay transport error")
             uiListener?.onTransportError(message)
         }
 
@@ -522,7 +524,9 @@ class CarPlayController(
 
 
         override fun onDebugLog(message: String) {
-            debugLog(message)
+            // AirPlaySession writes its public events itself. Its trace channel also
+            // contains raw protocol data, which belongs only in the diagnostic callback.
+            forwardDebugLog(message)
         }
     }
 
@@ -542,6 +546,9 @@ class CarPlayController(
     }
 
     fun isClosed(): Boolean = closed
+
+    /** The transport chosen when this controller was created; settings can change meanwhile. */
+    fun configuredTransport(): CarPlayTransport = config.transport
 
     /** Screen loans keep the connection and its control/keep-alive transports intact. */
     fun setScreenBorrowed(borrowed: Boolean) {
@@ -675,7 +682,7 @@ class CarPlayController(
                     } catch (error: Exception) {
                         if (!bootstrap.isClosed) {
                             debugLog("browser display reconnect bootstrap failed")
-                            debugLog("browser display reconnect retained Bluetooth ended", error)
+                            debugSensitiveFailure("browser display reconnect retained Bluetooth ended", error)
                         }
                     } finally {
                         bootstrap.close()
@@ -1141,7 +1148,8 @@ class CarPlayController(
                 openLinuxMfi()
             }
             MfiTarget.REMOTE -> {
-                debugLog("mfi discovery backend=Remote server=${config.remoteMfiServer.orEmpty()}")
+                debugSensitiveLog("mfi discovery backend=Remote server=${config.remoteMfiServer.orEmpty()}",
+                    "mfi discovery backend=Remote")
                 openRemoteMfi()
             }
         }
@@ -1178,9 +1186,10 @@ class CarPlayController(
                 val protocolMajor = client.protocolMajor()
                 if (closed || phase != Phase.MFI) return@execute
                 mfiSession = MfiSession(client, null)
-                debugLog(
+                debugSensitiveLog(
                     "mfi remote service ready server=${config.remoteMfiServer} " +
                         "protocolMajor=$protocolMajor",
+                    "mfi remote service ready protocolMajor=$protocolMajor",
                 )
                 onStatus(CarPlayStatus.MfiReady)
                 startPhone()
@@ -1603,7 +1612,7 @@ class CarPlayController(
             val deviceIdentifier = hotspotInfo.bssid
                 ?.takeUnless { it.equals(ADAPTER_ADDRESS_PLACEHOLDER, ignoreCase = true) }
                 ?: airPlayConfig.deviceId
-            debugLog(
+            debugSensitiveLog(
                 "wireless hotspot backend=${hotspotInfo.backend.label} " +
                     "iface=${hotspotInfo.interfaceName ?: "unknown"} " +
                     "family=${if (hostAddress is Inet6Address) "IPv6" else "IPv4"} " +
@@ -1613,6 +1622,8 @@ class CarPlayController(
                     "host=$hostAddressText " +
                     "band=${hotspotInfo.bandLabel} channel=${hotspotInfo.channel} " +
                     "frequency=${hotspotInfo.frequencyMHz?.toString() ?: "unknown"}MHz",
+                "wireless hotspot family=${if (hostAddress is Inet6Address) "IPv6" else "IPv4"} " +
+                    "alternate=${wirelessAlternateAddress != null} channel=${hotspotInfo.channel}",
             )
             var startedBonjour: CarPlayBonjour? = null
             val receiveDiagnostics = WirelessReceiveDiagnostics(hotspotInfo.interfaceName)
@@ -1647,9 +1658,10 @@ class CarPlayController(
             val device = selectWirelessBluetoothDevice(adapter)
             wirelessBluetoothTarget = device
             val hostBluetoothMac = accessoryBluetoothMac(adapter)
-            debugLog(
+            debugSensitiveLog(
                 "wireless selected Bluetooth target name=${device.name ?: "unknown"} " +
                     "address=${device.address} localBt=$hostBluetoothMac",
+                "wireless selected Bluetooth target present=true",
             )
             val wirelessAirPlayConfig = airPlayConfig.copy(
                 main = effectiveMainDisplay,
@@ -1679,17 +1691,19 @@ class CarPlayController(
                     CarPlayVpnService.AttachResult.AlreadyStarted ->
                         throw IOException("Wireless AirPlay transport is already attached")
                     is CarPlayVpnService.AttachResult.Failed -> {
-                        debugLog("wireless AirPlay listener attach failed detail=${service.lastAttachFailure}")
+                        debugSensitiveLog("wireless AirPlay listener attach failed detail=${service.lastAttachFailure}",
+                            "wireless AirPlay listener attach failed")
                         throw IOException(result.message)
                     }
             }
             if (isStaleWirelessRun(generation)) { service.detachWireless(watchdog.listener); return }
             val listenerPort = service.boundPort() ?: wirelessAirPlayConfig.port
             val advertisedAirPlayConfig = wirelessAirPlayConfig.copy(port = listenerPort)
-            debugLog(
+            debugSensitiveLog(
                 "wireless AirPlay listener attached bind=$hostAddressText " +
                     "port=$listenerPort" +
                     (if (listenerPort != airPlayConfig.port) " (preferred ${airPlayConfig.port} in use)" else ""),
+                "wireless AirPlay listener attached family=${if (hostAddress is Inet6Address) "IPv6" else "IPv4"} port=$listenerPort",
             )
             if (isStaleWirelessRun(generation)) {
                 return
@@ -1723,9 +1737,10 @@ class CarPlayController(
             }
 
             onStatus(CarPlayStatus.ConnectingBluetooth, generation)
-            debugLog(
+            debugSensitiveLog(
                 "wireless RFCOMM connecting address=${device.address} " +
                     "uuid=$IAP2_IPHONE_UUID",
+                "wireless RFCOMM connecting",
             )
             if (isStaleWirelessRun(generation)) return
             val socket = device.createRfcommSocketToServiceRecord(UUID.fromString(IAP2_IPHONE_UUID))
@@ -1749,7 +1764,8 @@ class CarPlayController(
                 logBluetoothConnectionSnapshot(device, "after-failure")
                 throw error
             }
-            debugLog("wireless RFCOMM connected address=${device.address}")
+            debugSensitiveLog("wireless RFCOMM connected address=${device.address}",
+                "wireless RFCOMM connected")
             logBluetoothConnectionSnapshot(device, "after-connect")
             if (isStaleWirelessRun(generation)) {
                 return
@@ -1882,9 +1898,11 @@ class CarPlayController(
                 return
             }
             if (wirelessActiveReported.get() && error !is Error) {
-                debugLog("wireless RFCOMM control ended after tunnel handoff: ${error.message}")
+                debugSensitiveLog("wireless RFCOMM control ended after tunnel handoff: ${error.message}",
+                    "wireless RFCOMM control ended after tunnel handoff type=" +
+                        com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
             } else {
-                debugLog("wireless bring-up failed", error)
+                debugSensitiveFailure("wireless bring-up failed", error)
                 if (error is Error) throw error
                 // A link that "connected" at once and failed without a byte may never have been
                 // real: say so instead of retrying into the same failure.
@@ -1955,7 +1973,7 @@ class CarPlayController(
                     onArtwork = ::onArtworkTransfer, receiveArtwork = artworkEnabled)
             }
         } catch (error: Exception) {
-            debugLog("Could not open the tunneled iAP2 link", error)
+            debugSensitiveFailure("Could not open the tunneled iAP2 link", error)
             return false
         } ?: return false
         val (installOwner, channel) = opened
@@ -1984,7 +2002,7 @@ class CarPlayController(
                     postStatus(status, generation, ::current)
                 } catch (error: Exception) {
                     if (current() && !browserDisplayReconnect.suppressTunnelFailure(channel)) {
-                        debugLog("tunneled iAP2 control failed", error)
+                        debugSensitiveFailure("tunneled iAP2 control failed", error)
                         postStatus(CarPlayStatus.Failed(error.message ?: error.javaClass.simpleName), generation, ::current)
                     }
                 } finally {
@@ -2568,7 +2586,7 @@ class CarPlayController(
             debugLog("wired iAP2 CSM channel opened")
 
             val ncmHostMac = ncm.hostMac ?: config.hostMac
-            debugLog("ncm using hostMac=${ncmHostMac.macString()}")
+            debugSensitiveLog("ncm using hostMac=${ncmHostMac.macString()}", "ncm host MAC configured")
             if (!attachVpn(ncm, ncmHostMac)) {
                 throw IphoneUsbException.DeviceUnavailable("Could not attach the NCM/VPN AirPlay transport")
             }
@@ -2615,7 +2633,7 @@ class CarPlayController(
                 },
             )
         } catch (error: Throwable) {
-            debugLog("wired bring-up failed", error)
+            debugSensitiveFailure("wired bring-up failed", error)
             if (!ncmOwnedLocally) vpnService?.detach()
             fail(error)
         } finally {
@@ -2889,9 +2907,10 @@ class CarPlayController(
             throw IOException("Interrupted while connecting RFCOMM to $address", error)
         }
         if (!completed) {
-            debugLog(
+            debugSensitiveLog(
                 "wireless RFCOMM connect timed out after " +
                     "${RFCOMM_CONNECT_TIMEOUT_MILLIS}ms address=$address",
+                "wireless RFCOMM connect timed out after ${RFCOMM_CONNECT_TIMEOUT_MILLIS}ms",
             )
             runCatching { socket.close() }
             throw IOException(
@@ -3129,7 +3148,7 @@ class CarPlayController(
             close()
             completed = true
         } catch (error: Throwable) {
-            debugLog("$name teardown failed", error)
+            debugSensitiveFailure("$name teardown failed", error, "resource teardown failed")
         } finally {
             connectionDiagnostic("teardown resource=$name completed=$completed elapsedMs=${elapsedMillis(started)}")
         }
@@ -3180,7 +3199,8 @@ class CarPlayController(
                 false
             }
             is CarPlayVpnService.AttachResult.Failed -> {
-                debugLog("wired VPN/NCM transport attach result=failed ${result.message} detail=${service.lastAttachFailure}")
+                debugSensitiveLog("wired VPN/NCM transport attach result=failed ${result.message} detail=${service.lastAttachFailure}",
+                    "wired VPN/NCM transport attach result=failed")
                 ncm.close()
                 onStatus(CarPlayStatus.Failed(result.message))
                 false
@@ -3291,10 +3311,41 @@ class CarPlayController(
 
     private fun debugLog(message: String) {
         Log.i(IphoneCarPlayConfiguration.TAG, message)
+        forwardDebugLog(message)
+    }
+
+    private fun forwardDebugLog(message: String) {
         try {
             uiListener?.onDebugLog(message)
         } catch (error: Exception) {
-            Log.w(IphoneCarPlayConfiguration.TAG, "debug log callback failed", error)
+            // A callback may include the message in its exception; do not log it.
+            Log.w(IphoneCarPlayConfiguration.TAG, "debug log callback failed type=" +
+                com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
+        }
+    }
+
+    /** Keep the existing diagnostic callback, while exposing only fixed safe fields to logcat. */
+    private fun debugSensitiveLog(message: String, systemMessage: String) {
+        Log.i(IphoneCarPlayConfiguration.TAG, systemMessage)
+        try {
+            uiListener?.onDebugLog(message)
+        } catch (error: Exception) {
+            Log.w(IphoneCarPlayConfiguration.TAG, "debug log callback failed type=" +
+                com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
+        }
+    }
+
+    private fun debugSensitiveFailure(message: String, error: Throwable) =
+        debugSensitiveFailure(message, error, message)
+
+    private fun debugSensitiveFailure(message: String, error: Throwable, systemMessage: String) {
+        Log.w(IphoneCarPlayConfiguration.TAG, "$systemMessage type=" +
+            com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
+        try {
+            uiListener?.onDebugLog("$message: ${describeThrowable(error)}")
+        } catch (callbackError: Exception) {
+            Log.w(IphoneCarPlayConfiguration.TAG, "debug log callback failed type=" +
+                com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(callbackError))
         }
     }
 

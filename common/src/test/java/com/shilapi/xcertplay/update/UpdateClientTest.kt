@@ -93,6 +93,23 @@ class UpdateClientTest {
     }
 
     @Test
+    fun downloadUsesTheSuppliedNetworkConnectionFactory() {
+        val payload = "download through selected network".toByteArray()
+        server.createContext("/selected-download") { exchange ->
+            exchange.sendResponseHeaders(200, payload.size.toLong())
+            exchange.responseBody.use { it.write(payload) }
+        }
+        val selected = AtomicBoolean()
+        val destination = File(temporaryFolder.root, "selected.apk")
+        UpdateClient.download("$root/selected-download", destination, { url ->
+            selected.set(true)
+            url.openConnection()
+        }) { _, _ -> }
+        assertTrue(selected.get())
+        assertEquals(payload.toList(), destination.readBytes().toList())
+    }
+
+    @Test
     fun failedDownloadsLeaveNoPartialFile() {
         server.createContext("/apk") { exchange ->
             exchange.sendResponseHeaders(200, 1024L)
@@ -107,4 +124,78 @@ class UpdateClientTest {
             assertTrue(!destination.exists())
         }
     }
+
+    @Test
+    fun downloadLimitAllowsExactBoundaryWithUnknownLength() {
+        val destination = File(temporaryFolder.root, "exact.apk")
+        val payload = ByteArray(16) { it.toByte() }
+        val connection = syntheticConnection(payload, -1)
+        UpdateClient.download("https://example.test/apk", destination, { connection }, 16) { _, _ -> }
+        assertEquals(payload.toList(), destination.readBytes().toList())
+    }
+
+    @Test
+    fun downloadLimitRejectsUnknownAndUnderreportedLengthAndDeletesPartialFile() {
+        for (declared in listOf(-1L, 8L)) {
+            val destination = File(temporaryFolder.root, "over-$declared.apk")
+            val connection = syntheticConnection(ByteArray(17), declared)
+            try {
+                UpdateClient.download("https://example.test/apk", destination, { connection }, 16) { _, _ -> }
+                throw AssertionError("expected oversized download to fail")
+            } catch (expected: java.io.IOException) {
+                assertTrue(expected.message!!.contains("too large"))
+                assertTrue(!destination.exists())
+            }
+        }
+    }
+
+    @Test
+    fun downloadLimitRejectsOversizedDeclaredLengthBeforeOpeningBody() {
+        val destination = File(temporaryFolder.root, "declared-oversized.apk")
+        val bodyOpened = AtomicBoolean()
+        val connection = syntheticConnection(ByteArray(1), 17, bodyOpened)
+        try {
+            UpdateClient.download("https://example.test/apk", destination, { connection }, 16) { _, _ -> }
+            throw AssertionError("expected oversized declared length to fail")
+        } catch (expected: java.io.IOException) {
+            assertTrue(expected.message!!.contains("too large"))
+            assertTrue(!bodyOpened.get())
+            assertTrue(!destination.exists())
+        }
+    }
+
+    @Test
+    fun downloadLimitReadsAtMostOneByteBeyondTheLimit() {
+        val destination = File(temporaryFolder.root, "bounded-read.apk")
+        val bytesRead = java.util.concurrent.atomic.AtomicInteger()
+        val connection = syntheticConnection(ByteArray(200), -1, bytesRead = bytesRead)
+        try {
+            UpdateClient.download("https://example.test/apk", destination, { connection }, 16) { _, _ -> }
+            throw AssertionError("expected oversized body to fail")
+        } catch (expected: java.io.IOException) {
+            assertEquals(17, bytesRead.get())
+            assertTrue(!destination.exists())
+        }
+    }
+
+    private fun syntheticConnection(payload: ByteArray, declared: Long,
+                                    bodyOpened: AtomicBoolean = AtomicBoolean(),
+                                    bytesRead: java.util.concurrent.atomic.AtomicInteger = java.util.concurrent.atomic.AtomicInteger()): java.net.HttpURLConnection =
+        object : java.net.HttpURLConnection(java.net.URL("https://example.test/apk")) {
+            override fun getResponseCode() = 200
+            override fun getContentLengthLong() = declared
+            override fun getInputStream(): java.io.InputStream {
+                bodyOpened.set(true)
+                return object : java.io.ByteArrayInputStream(payload) {
+                    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                        val read = super.read(buffer, offset, length)
+                        if (read > 0) bytesRead.addAndGet(read)
+                        return read
+                    }
+                }
+            }
+            override fun disconnect() = Unit
+            override fun usingProxy() = false
+            override fun connect() = Unit
+        }
 }

@@ -22,9 +22,11 @@ class BrowserReceiverPresentationTest {
         val title = BrowserReceiverPresentation::airPlayTitle
         assertEquals(R.string.settings_airplay_stopped_status, title("stopped", false))
         assertEquals(R.string.settings_airplay_starting_status, title("starting", false))
+        assertEquals(R.string.settings_airplay_network_discovery_unavailable_status, title("no-network", false))
         assertEquals(R.string.settings_airplay_ready_status, title("listening", false))
         assertEquals(R.string.settings_airplay_permission_status, title("permission", false))
-        for (state in listOf("failed", "discovery-failed", "audio-failed", "playback-failed")) {
+        assertEquals(R.string.settings_airplay_audio_failed_status, title("audio-failed", false))
+        for (state in listOf("failed", "discovery-failed", "playback-failed")) {
             assertEquals(R.string.settings_airplay_failed_status, title(state, false))
         }
         assertEquals(R.string.settings_airplay_mirroring_status, title("mirror", false))
@@ -34,7 +36,7 @@ class BrowserReceiverPresentationTest {
         assertEquals(R.string.settings_airplay_playing_status, title("playing", false))
         assertEquals(R.string.settings_airplay_paused_status, title("paused", false))
         assertEquals(R.string.settings_airplay_photo_status, title("photo", false))
-        for (state in listOf("listening", "starting", "failed", "mirror")) {
+        for (state in listOf("listening", "starting", "no-network", "failed", "audio-failed", "playback-failed", "mirror")) {
             assertEquals(R.string.settings_airplay_disabled_status, title(state, true))
         }
     }

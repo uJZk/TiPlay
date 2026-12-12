@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_airplay_devices_forget_failed">AirPlay の信頼設定を完全にリセットできませんでした。再試行してください。</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_change_incomplete">Не удалось проверить, вступило ли изменение в силу. Проверьте настройку.</string>
+    <string name="settings_unknown_value">Неизвестно</string>
+    <string name="settings_change_unknown">Не удалось определить состояние. Откройте эту страницу снова.</string>
+</resources>

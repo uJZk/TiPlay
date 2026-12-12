@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_airplay_devices_forget_failed">未能完全重置 AirPlay 信任，请重试。</string>
+</resources>

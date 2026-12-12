@@ -1,0 +1,4 @@
+<resources>
+    <string name="settings_wired_permission_launch_failed">Unable to open the USB local network permission request. Check the permission checklist and try again.</string>
+    <string name="settings_location_permission_launch_failed">Unable to open the location permission request. Check the permission checklist and try again.</string>
+</resources>

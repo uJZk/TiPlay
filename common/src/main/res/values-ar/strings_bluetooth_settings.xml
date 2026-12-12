@@ -1,0 +1,4 @@
+<resources>
+    <string name="settings_bluetooth_enabled">البلوتوث مفعّل.</string>
+    <string name="settings_bluetooth_disabled">البلوتوث متوقف.</string>
+</resources>

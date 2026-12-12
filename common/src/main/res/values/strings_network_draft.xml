@@ -1,0 +1,7 @@
+<resources>
+    <string name="settings_network_pending_invalid">Complete the pending network settings before changing this option.</string>
+    <string name="settings_network_pending_conflict">Network settings changed elsewhere. Reopen the app to review them before saving.</string>
+    <string name="settings_network_restored_review">These network edits were restored but not saved. Edit this network to confirm them before saving.</string>
+    <string name="settings_network_restored_selection">Some restored connection choices differed from saved settings. The saved choices are shown; review them.</string>
+    <string name="settings_network_password_review">This retained password may be out of date. Edit the password before saving.</string>
+</resources>

@@ -16,4 +16,7 @@
     <string name="settings_hotspot_reading">正在讀取本機熱點資訊…</string>
     <string name="settings_hotspot_read_success">已讀取本機熱點資訊。連線前請檢查名稱和密碼。</string>
     <string name="settings_hotspot_read_partial">已讀取熱點名稱，無法讀取密碼，請手動輸入。</string>
+    <string name="settings_hotspot_read_incomplete">熱點資訊讀取不完整，未套用。請手動檢查。</string>
+    <string name="settings_hotspot_read_changed">讀取期間輸入已變更，未套用。</string>
+    <string name="settings_hotspot_read_security_mismatch">讀取的熱點需要密碼。請先選擇對應的安全類型再試一次。</string>
 </resources>

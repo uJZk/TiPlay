@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_update_channel">Update channel</string>
+    <string name="settings_update_channel_stable">Stable</string>
+    <string name="settings_update_channel_beta">Beta</string>
+    <string name="settings_update_no_available">No updates available</string>
+    <string name="settings_update_available_version">Update available: %1$s</string>
+    <string name="settings_update_explanation">When you open TiPlay, it tries to check for updates each day. Internet access is required; if the check fails, try again later. The beta channel also includes stable releases.</string>
+    <string name="settings_update_check_failed">Could not check for updates. Try again later.</string>
+    <string name="settings_update_development_build">Updates aren’t available in this development build.</string>
+    <string name="settings_update_apk_unreadable">Could not read the update. Download it again.</string>
+    <string name="settings_update_apk_wrong_package">This update is for a different app.</string>
+    <string name="settings_update_apk_not_newer">This update is not newer than the installed app.</string>
+    <string name="settings_update_install_retry">Open installer again</string>
+    <string name="settings_update_channel_checking_short">Checking…</string>
+    <string name="settings_update_channel_no_update_short">Up to date</string>
+    <string name="settings_update_channel_available_short">Update available</string>
+    <string name="settings_update_channel_failed_short">Check failed</string>
+</resources>

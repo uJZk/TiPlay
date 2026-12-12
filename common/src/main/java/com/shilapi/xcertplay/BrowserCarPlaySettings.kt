@@ -18,9 +18,11 @@ internal object BrowserCarPlaySettings {
         prefs(context).edit().putBoolean("all", mode == Mode.ALL).apply()
         AirPlayPersistence.saveWirelessEnabled(context, mode != Mode.USB)
     }
-    fun usbAttached(context: Context): Boolean = runCatching {
-        context.getSystemService(UsbManager::class.java)?.deviceList?.values?.any { it.vendorId == 0x05ac } == true
-    }.getOrDefault(false)
+    /** Use the host's USB preference without treating an unreadable device list as absent. */
+    fun usbAttachedOrUnknown(context: Context): Boolean? = runCatching {
+        context.getSystemService(UsbManager::class.java)?.deviceList?.values?.any { it.vendorId == 0x05ac }
+    }.getOrNull()
+    fun usbAttached(context: Context): Boolean = usbAttachedOrUnknown(context) == true
     fun wireless(context: Context): Boolean = when (mode(context)) {
         Mode.ALL -> !usbAttached(context)
         Mode.WIRELESS -> true

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_change_incomplete">No se pudo confirmar si el cambio se aplicó. Comprueba el ajuste.</string>
+    <string name="settings_unknown_value">Desconocido</string>
+    <string name="settings_change_unknown">No se pudo confirmar el estado. Vuelve a abrir esta página.</string>
+</resources>

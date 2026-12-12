@@ -1,14 +1,18 @@
 package com.shilapi.xcertplay
 
-import android.content.Intent
 import android.Manifest
+import android.content.Intent
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityOptionsCompat
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Handler
 import android.os.Looper
 import com.shilapi.xcertplay.airplay.*
+import com.shilapi.xcertplay.media.AndroidMediaSink
 import com.shilapi.xcertplay.orchestration.*
 import com.shilapi.xcertplay.transport.Iap2IdentificationConfig
 import java.util.concurrent.ExecutorService
@@ -66,6 +70,8 @@ class BrowserMainHostTest {
     }
 
     @After fun tearDown() {
+        // Tests that invoke onResume directly must also release its diagnostic host.
+        DiagnosticLogActions.hostPaused(activity)
         (field("shuttingDown") as AtomicBoolean).set(true)
         (field("mainHandler") as Handler).removeCallbacksAndMessages(null)
         (field("teardownExecutor") as ExecutorService).shutdownNow()
@@ -87,7 +93,9 @@ class BrowserMainHostTest {
         assertTrue(controllers.constructed().isEmpty())
         assertNull(field("controller"))
         invoke("updateDebugOverlays")
-        assertEquals("Waiting for browser connection", (field("browserMainPage") as BrowserMainSettingsMenu).status.text.toString())
+        val status = (field("browserMainPage") as BrowserMainSettingsMenu).status.text.toString()
+        assertTrue(status.startsWith("Waiting for browser connection | "))
+        assertTrue(status.endsWith(" | AirPlay stopped"))
     }
 
     private fun prepareWirelessRadioWait() {
@@ -203,6 +211,36 @@ class BrowserMainHostTest {
         assertNull(field("controller"))
     }
 
+    @Test fun allModeWirelessStartRejectsInvalidSavedNetworkAndExplainsWhy() {
+        CarPlayBackgroundSession.clear()
+        BrowserCarPlaySettings.saveMode(activity, BrowserCarPlaySettings.Mode.ALL)
+        AirPlayPersistence.saveWirelessHotspotMode(activity, WirelessHotspotMode.MANUAL)
+        AirPlayPersistence.saveManualHotspotSsid(activity, "")
+        AirPlayPersistence.saveManualHotspotPassphrase(activity, "synthetic-password")
+        AirPlayPersistence.saveManualHotspotSecurity(activity, ManualHotspotSecurity.WPA2)
+        invoke("loadPersistedSettings")
+        setField("wirelessEnabled", true) // ALL selected wireless after USB became unavailable.
+        setField("browserConnectionRequested", true)
+        setField("wirelessPermissionsReady", true)
+        setField("locationReportingEnabled", false)
+        setField("microphonePermissionResolved", true)
+        setField("pendingDisplaySize", null)
+        val page = field("browserMainPage") as BrowserMainSettingsMenu
+        page.showNetworkConfigurationError(null)
+
+        invoke("maybeStartCarPlay")
+
+        assertTrue(controllers.constructed().isEmpty())
+        assertNull(field("controller"))
+        val hints = org.robolectric.util.ReflectionHelpers.getField<A2uiPageHintsView>(page, "hints")
+        val error = requireNotNull(BrowserConnectionDraft.load(activity).copy(wireless = true).validationError())
+        assertEquals(activity.getString(error), hints.messages.firstOrNull { it.first == "network-config" }?.second)
+
+        AirPlayPersistence.saveManualHotspotSsid(activity, "Synthetic hotspot")
+        invoke("updateDebugOverlays")
+        assertNull(hints.messages.firstOrNull { it.first == "network-config" })
+    }
+
     @Test fun enabledSettingsResumeIdleConnectionPreparation() {
         setField("browserConnectionRequested", false)
         setField("startupRetryStopped", true)
@@ -217,6 +255,459 @@ class BrowserMainHostTest {
         assertFalse(field("startupRetryStopped") as Boolean)
         assertNull(field("controller"))
         assertTrue(controllers.constructed().isEmpty())
+    }
+
+    @Test fun resumingAirPlayOnlyDoesNotRequestCarPlayLocationButEnablingCarPlayDoes() {
+        val requests = mutableListOf<List<String>>()
+        setField("locationPermission", object : ActivityResultLauncher<Array<String>>() {
+            override fun launch(input: Array<String>, options: ActivityOptionsCompat?) { requests += input.toList() }
+            override fun unregister() = Unit
+            override fun getContract() = ActivityResultContracts.RequestMultiplePermissions()
+        })
+        shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(
+            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        AirPlayPersistence.saveLocationReportingEnabled(activity, true)
+        com.shilapi.xcertplay.location.BrowserLocationSettings.setDisabled(activity, false)
+        BrowserCarPlaySettings.setDisabled(activity, true)
+        invoke("onResume")
+        assertTrue(requests.isEmpty())
+        assertTrue(AirPlayPersistence.loadLocationReportingEnabled(activity))
+
+        BrowserCarPlaySettings.setDisabled(activity, false)
+        invoke("onResume")
+        assertEquals(1, requests.size)
+        assertEquals(setOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+            requests.single().toSet())
+    }
+
+    @Test fun lateLocationDenialWhileCarPlayDisabledPreservesSettingAndCanRetry() {
+        val requests = mutableListOf<List<String>>()
+        setField("locationPermission", object : ActivityResultLauncher<Array<String>>() {
+            override fun launch(input: Array<String>, options: ActivityOptionsCompat?) { requests += input.toList() }
+            override fun unregister() = Unit
+            override fun getContract() = ActivityResultContracts.RequestMultiplePermissions()
+        })
+        shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(
+            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        AirPlayPersistence.saveLocationReportingEnabled(activity, true)
+        setField("locationReportingEnabled", true)
+        setField("awaitingLocationPermission", true)
+        BrowserCarPlaySettings.setDisabled(activity, true)
+        activity.javaClass.getDeclaredMethod("onLocationPermissionResult", Map::class.java)
+            .apply { isAccessible = true }.invoke(activity, mapOf(Manifest.permission.ACCESS_FINE_LOCATION to false))
+        assertFalse(field("awaitingLocationPermission") as Boolean)
+        assertTrue(field("locationReportingEnabled") as Boolean)
+        assertTrue(AirPlayPersistence.loadLocationReportingEnabled(activity))
+        assertTrue(requests.isEmpty())
+
+        BrowserCarPlaySettings.setDisabled(activity, false)
+        invoke("requestStartupPrerequisites")
+        assertEquals(1, requests.size)
+        assertEquals(setOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+            requests.single().toSet())
+    }
+
+    @Test fun canceledOrMismatchedWiredResultDoesNotPretendPermissionWasResolved() {
+        val callback = activity.javaClass.getDeclaredMethod("onWiredPermissionResult", Map::class.java)
+            .apply { isAccessible = true }
+        // Avoid starting another Android permission flow while inspecting the result.
+        browserReadiness().clear()
+        for (result in listOf(emptyMap(), mapOf(Manifest.permission.RECORD_AUDIO to true))) {
+            setField("awaitingWiredPermissions", true)
+            setField("pendingWiredPermissions", setOf(LocalNetworkPermission.PERMISSION))
+            setField("wiredPermissionsResolved", false)
+            callback.invoke(activity, result)
+            assertFalse(field("awaitingWiredPermissions") as Boolean)
+            assertFalse(field("wiredPermissionsResolved") as Boolean)
+            assertNull(field("pendingWiredPermissions"))
+            assertTrue(field("wiredPermissionCanceled") as Boolean)
+            // All subsequent automatic prerequisite paths share this guard.
+            assertEquals(false, invoke("requestWiredPermissions"))
+        }
+        // A new physical iPhone attachment is an explicit retry opportunity.
+        BrowserCarPlaySettings.saveMode(activity, BrowserCarPlaySettings.Mode.USB)
+        val device = mock(UsbDevice::class.java)
+        `when`(device.vendorId).thenReturn(0x05ac)
+        newIntent(Intent(UsbManager.ACTION_USB_DEVICE_ATTACHED).putExtra(UsbManager.EXTRA_DEVICE, device))
+        assertFalse(field("wiredPermissionCanceled") as Boolean)
+        // A complete denial remains a resolved request and retains the existing USB fallback.
+        setField("awaitingWiredPermissions", true)
+        setField("pendingWiredPermissions", setOf(LocalNetworkPermission.PERMISSION))
+        callback.invoke(activity, mapOf(LocalNetworkPermission.PERMISSION to false))
+        assertTrue(field("wiredPermissionsResolved") as Boolean)
+    }
+
+    @Test fun automaticPermissionLaunchWarningsSurviveMainPageRebuild() {
+        setField("wiredPermissionLaunchFailed", true)
+        setField("locationPermissionLaunchFailed", true)
+        invoke("buildBrowserSettingsMenu")
+        val page = field("browserMainPage") as BrowserMainSettingsMenu
+        val hints = org.robolectric.util.ReflectionHelpers.getField<A2uiPageHintsView>(page, "hints")
+        assertEquals(activity.getString(com.shilapi.xcertplay.host.R.string.settings_wired_permission_launch_failed),
+            hints.messages.firstOrNull { it.first == "startup-wired-permission" }?.second)
+        assertEquals(activity.getString(com.shilapi.xcertplay.host.R.string.settings_location_permission_launch_failed),
+            hints.messages.firstOrNull { it.first == "startup-location-permission" }?.second)
+    }
+
+    @Test fun wiredCancellationThenGrantThenRevocationAllowsAnotherAttempt() {
+        val observe = activity.javaClass.getDeclaredMethod("observeWiredLocalNetworkState", LocalNetworkPermission.State::class.java)
+            .apply { isAccessible = true }
+        val report = activity.javaClass.getDeclaredMethod("showStartupPermissionLaunchFailure",
+            Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
+        setField("wiredPermissionCanceled", true)
+        report.invoke(activity, true, true)
+        observe.invoke(activity, LocalNetworkPermission.State.DENIED)
+        assertTrue(field("wiredPermissionCanceled") as Boolean)
+        assertTrue(field("wiredPermissionLaunchFailed") as Boolean)
+        observe.invoke(activity, LocalNetworkPermission.State.GRANTED)
+        assertFalse(field("wiredPermissionCanceled") as Boolean)
+        assertFalse(field("wiredPermissionLaunchFailed") as Boolean)
+        observe.invoke(activity, LocalNetworkPermission.State.DENIED)
+        assertFalse("Later revocation must not resurrect the old cancel guard", field("wiredPermissionCanceled") as Boolean)
+        var attempts = 0
+        setField("wiredPermissions", object : ActivityResultLauncher<Array<String>>() {
+            override fun launch(input: Array<String>, options: ActivityOptionsCompat?) { attempts++ }
+            override fun unregister() = Unit
+            override fun getContract() = ActivityResultContracts.RequestMultiplePermissions()
+        })
+        val launch = activity.javaClass.getDeclaredMethod("launchWiredPermissions", List::class.java)
+            .apply { isAccessible = true }
+        assertEquals(true, launch.invoke(activity, listOf(LocalNetworkPermission.PERMISSION)))
+        assertEquals(1, attempts)
+        setField("wiredPermissionCanceled", true)
+        observe.invoke(activity, LocalNetworkPermission.State.NOT_NEEDED)
+        assertFalse(field("wiredPermissionCanceled") as Boolean)
+    }
+
+    @Test fun disablingLocationClearsOnlyItsStartupFailureHint() {
+        val report = activity.javaClass.getDeclaredMethod("showStartupPermissionLaunchFailure",
+            Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
+        val page = field("browserMainPage") as BrowserMainSettingsMenu
+        val hints = org.robolectric.util.ReflectionHelpers.getField<A2uiPageHintsView>(page, "hints")
+        report.invoke(activity, true, true)
+        report.invoke(activity, false, true)
+        setField("locationReportingEnabled", true)
+        val change = activity.javaClass.getDeclaredMethod("onLocationReportingChanged", Boolean::class.javaPrimitiveType)
+            .apply { isAccessible = true }
+        change.invoke(activity, false)
+        assertNull(hints.messages.firstOrNull { it.first == "startup-location-permission" })
+        assertNotNull(hints.messages.firstOrNull { it.first == "startup-wired-permission" })
+
+        report.invoke(activity, false, true)
+        AirPlayPersistence.saveLocationReportingEnabled(activity, false)
+        invoke("loadConnectionSettings")
+        assertNull(hints.messages.firstOrNull { it.first == "startup-location-permission" })
+        assertNotNull(hints.messages.firstOrNull { it.first == "startup-wired-permission" })
+    }
+
+    @Test fun wiredPermissionLaunchFailureClearsPendingAndKeepsExplicitRetryAvailable() {
+        var attempts = 0
+        setField("wiredPermissions", object : ActivityResultLauncher<Array<String>>() {
+            override fun launch(input: Array<String>, options: ActivityOptionsCompat?) {
+                attempts++
+                throw IllegalStateException("unavailable")
+            }
+            override fun unregister() = Unit
+            override fun getContract() = ActivityResultContracts.RequestMultiplePermissions()
+        })
+        val launch = activity.javaClass.getDeclaredMethod("launchWiredPermissions", List::class.java)
+            .apply { isAccessible = true }
+        assertEquals(false, launch.invoke(activity, listOf(LocalNetworkPermission.PERMISSION)))
+        assertEquals(1, attempts)
+        assertFalse(field("awaitingWiredPermissions") as Boolean)
+        assertFalse(field("wiredPermissionsResolved") as Boolean)
+        assertNull(field("pendingWiredPermissions"))
+        assertNull(field("pendingWiredPermissionLaunch"))
+        assertTrue(field("wiredPermissionCanceled") as Boolean)
+        val page = field("browserMainPage") as BrowserMainSettingsMenu
+        val hints = org.robolectric.util.ReflectionHelpers.getField<A2uiPageHintsView>(page, "hints")
+        assertEquals(activity.getString(com.shilapi.xcertplay.host.R.string.settings_wired_permission_launch_failed),
+            hints.messages.firstOrNull { it.first == "startup-wired-permission" }?.second)
+        page.refresh()
+        assertNotNull(hints.messages.firstOrNull { it.first == "startup-wired-permission" })
+        assertEquals(false, invoke("requestWiredPermissions"))
+        assertEquals(1, attempts)
+        BrowserCarPlaySettings.saveMode(activity, BrowserCarPlaySettings.Mode.USB)
+        BrowserCarPlaySettings.setDisabled(activity, false)
+        val device = mock(UsbDevice::class.java)
+        `when`(device.vendorId).thenReturn(0x05ac)
+        newIntent(Intent(UsbManager.ACTION_USB_DEVICE_ATTACHED).putExtra(UsbManager.EXTRA_DEVICE, device))
+        assertFalse(field("wiredPermissionCanceled") as Boolean)
+        setField("wiredPermissions", object : ActivityResultLauncher<Array<String>>() {
+            override fun launch(input: Array<String>, options: ActivityOptionsCompat?) = Unit
+            override fun unregister() = Unit
+            override fun getContract() = ActivityResultContracts.RequestMultiplePermissions()
+        })
+        assertEquals(true, launch.invoke(activity, listOf(LocalNetworkPermission.PERMISSION)))
+        assertNull(hints.messages.firstOrNull { it.first == "startup-wired-permission" })
+    }
+
+    @Test fun synchronousWiredResultIsNotUndoneWhenLauncherThrowsAfterCallback() {
+        browserReadiness().clear()
+        val callback = activity.javaClass.getDeclaredMethod("onWiredPermissionResult", Map::class.java)
+            .apply { isAccessible = true }
+        setField("wiredPermissions", object : ActivityResultLauncher<Array<String>>() {
+            override fun launch(input: Array<String>, options: ActivityOptionsCompat?) {
+                callback.invoke(activity, input.associateWith { true })
+                throw SecurityException("after callback")
+            }
+            override fun unregister() = Unit
+            override fun getContract() = ActivityResultContracts.RequestMultiplePermissions()
+        })
+        val launch = activity.javaClass.getDeclaredMethod("launchWiredPermissions", List::class.java)
+            .apply { isAccessible = true }
+        assertEquals(true, launch.invoke(activity, listOf(LocalNetworkPermission.PERMISSION)))
+        assertTrue(field("wiredPermissionsResolved") as Boolean)
+        assertFalse(field("awaitingWiredPermissions") as Boolean)
+        assertFalse(field("wiredPermissionCanceled") as Boolean)
+        assertNull(field("pendingWiredPermissionLaunch"))
+    }
+
+    @Test fun wiredCancellationPropagatesAndOnlyClearsItsOwnPendingRequest() {
+        browserReadiness().clear()
+        val callback = activity.javaClass.getDeclaredMethod("onWiredPermissionResult", Map::class.java)
+            .apply { isAccessible = true }
+        val launch = activity.javaClass.getDeclaredMethod("launchWiredPermissions", List::class.java)
+            .apply { isAccessible = true }
+        val canceled = java.util.concurrent.CancellationException("canceled")
+        var synchronousResult = false
+        setField("wiredPermissions", object : ActivityResultLauncher<Array<String>>() {
+            override fun launch(input: Array<String>, options: ActivityOptionsCompat?) {
+                if (synchronousResult) callback.invoke(activity, input.associateWith { true })
+                throw canceled
+            }
+            override fun unregister() = Unit
+            override fun getContract() = ActivityResultContracts.RequestMultiplePermissions()
+        })
+        fun attempt() {
+            try {
+                launch.invoke(activity, listOf(LocalNetworkPermission.PERMISSION))
+                fail("CancellationException must propagate")
+            } catch (wrapped: java.lang.reflect.InvocationTargetException) {
+                assertSame(canceled, wrapped.cause)
+            }
+        }
+        attempt()
+        assertFalse(field("awaitingWiredPermissions") as Boolean)
+        assertNull(field("pendingWiredPermissions"))
+        assertNull(field("pendingWiredPermissionLaunch"))
+        assertFalse(field("wiredPermissionCanceled") as Boolean)
+        assertFalse(field("wiredPermissionsResolved") as Boolean)
+        synchronousResult = true
+        attempt()
+        assertTrue("A synchronous completed result must not be undone", field("wiredPermissionsResolved") as Boolean)
+        assertFalse(field("awaitingWiredPermissions") as Boolean)
+        assertFalse(field("wiredPermissionCanceled") as Boolean)
+    }
+
+    @Test fun locationLaunchFailurePreservesSettingAndAllowsDeliberateRetry() {
+        var attempts = 0
+        setField("locationPermission", object : ActivityResultLauncher<Array<String>>() {
+            override fun launch(input: Array<String>, options: ActivityOptionsCompat?) {
+                attempts++
+                throw SecurityException("unavailable")
+            }
+            override fun unregister() = Unit
+            override fun getContract() = ActivityResultContracts.RequestMultiplePermissions()
+        })
+        shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(
+            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        AirPlayPersistence.saveLocationReportingEnabled(activity, true)
+        setField("locationReportingEnabled", true)
+        setField("locationPermissionAvailable", false)
+        invoke("requestLocationPermission")
+        assertEquals(1, attempts)
+        assertFalse(field("awaitingLocationPermission") as Boolean)
+        assertNull(field("pendingLocationPermissionLaunch"))
+        assertTrue(field("locationPermissionCanceled") as Boolean)
+        assertTrue(field("locationReportingEnabled") as Boolean)
+        assertTrue(AirPlayPersistence.loadLocationReportingEnabled(activity))
+        val page = field("browserMainPage") as BrowserMainSettingsMenu
+        val hints = org.robolectric.util.ReflectionHelpers.getField<A2uiPageHintsView>(page, "hints")
+        assertEquals(activity.getString(com.shilapi.xcertplay.host.R.string.settings_location_permission_launch_failed),
+            hints.messages.firstOrNull { it.first == "startup-location-permission" }?.second)
+        page.refresh()
+        assertNotNull(hints.messages.firstOrNull { it.first == "startup-location-permission" })
+        invoke("requestLocationPermission")
+        assertEquals(1, attempts)
+        val requests = mutableListOf<List<String>>()
+        setField("locationPermission", object : ActivityResultLauncher<Array<String>>() {
+            override fun launch(input: Array<String>, options: ActivityOptionsCompat?) { requests += input.toList() }
+            override fun unregister() = Unit
+            override fun getContract() = ActivityResultContracts.RequestMultiplePermissions()
+        })
+        val change = activity.javaClass.getDeclaredMethod("onLocationReportingChanged", Boolean::class.javaPrimitiveType)
+            .apply { isAccessible = true }
+        change.invoke(activity, false)
+        change.invoke(activity, true)
+        assertEquals(setOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+            requests.single().toSet())
+        assertNull(hints.messages.firstOrNull { it.first == "startup-location-permission" })
+    }
+
+    @Test fun synchronousLocationResultIsNotUndoneWhenLauncherThrowsAfterCallback() {
+        browserReadiness().clear()
+        BrowserCarPlaySettings.setDisabled(activity, false)
+        setField("locationReportingEnabled", true)
+        setField("locationPermissionAvailable", false)
+        val callback = activity.javaClass.getDeclaredMethod("onLocationPermissionResult", Map::class.java)
+            .apply { isAccessible = true }
+        setField("locationPermission", object : ActivityResultLauncher<Array<String>>() {
+            override fun launch(input: Array<String>, options: ActivityOptionsCompat?) {
+                shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+                callback.invoke(activity, input.associateWith { true })
+                throw IllegalStateException("after callback")
+            }
+            override fun unregister() = Unit
+            override fun getContract() = ActivityResultContracts.RequestMultiplePermissions()
+        })
+        invoke("requestLocationPermission")
+        assertTrue(field("locationPermissionAvailable") as Boolean)
+        assertFalse(field("awaitingLocationPermission") as Boolean)
+        assertFalse(field("locationPermissionCanceled") as Boolean)
+        assertNull(field("pendingLocationPermissionLaunch"))
+    }
+
+    @Test fun locationCancellationPropagatesAndOnlyClearsItsOwnPendingRequest() {
+        browserReadiness().clear()
+        BrowserCarPlaySettings.setDisabled(activity, false)
+        setField("locationReportingEnabled", true)
+        setField("locationPermissionAvailable", false)
+        val callback = activity.javaClass.getDeclaredMethod("onLocationPermissionResult", Map::class.java)
+            .apply { isAccessible = true }
+        val launch = activity.javaClass.getDeclaredMethod("requestLocationPermission")
+            .apply { isAccessible = true }
+        val canceled = java.util.concurrent.CancellationException("canceled")
+        var synchronousResult = false
+        setField("locationPermission", object : ActivityResultLauncher<Array<String>>() {
+            override fun launch(input: Array<String>, options: ActivityOptionsCompat?) {
+                if (synchronousResult) {
+                    shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+                    callback.invoke(activity, input.associateWith { true })
+                }
+                throw canceled
+            }
+            override fun unregister() = Unit
+            override fun getContract() = ActivityResultContracts.RequestMultiplePermissions()
+        })
+        fun attempt() {
+            try {
+                launch.invoke(activity)
+                fail("CancellationException must propagate")
+            } catch (wrapped: java.lang.reflect.InvocationTargetException) {
+                assertSame(canceled, wrapped.cause)
+            }
+        }
+        attempt()
+        assertFalse(field("awaitingLocationPermission") as Boolean)
+        assertNull(field("pendingLocationPermissionLaunch"))
+        assertFalse(field("locationPermissionCanceled") as Boolean)
+        assertTrue(field("locationReportingEnabled") as Boolean)
+        synchronousResult = true
+        attempt()
+        assertTrue("A synchronous grant must not be undone", field("locationPermissionAvailable") as Boolean)
+        assertFalse(field("awaitingLocationPermission") as Boolean)
+        assertFalse(field("locationPermissionCanceled") as Boolean)
+    }
+
+    @Test fun locationGrantInSettingsClearsCanceledGuardBeforeLaterRevocation() {
+        val requests = mutableListOf<List<String>>()
+        setField("locationPermission", object : ActivityResultLauncher<Array<String>>() {
+            override fun launch(input: Array<String>, options: ActivityOptionsCompat?) { requests += input.toList() }
+            override fun unregister() = Unit
+            override fun getContract() = ActivityResultContracts.RequestMultiplePermissions()
+        })
+        BrowserCarPlaySettings.setDisabled(activity, false)
+        com.shilapi.xcertplay.location.BrowserLocationSettings.setDisabled(activity, false)
+        AirPlayPersistence.saveLocationReportingEnabled(activity, true)
+        setField("menuOpen", false)
+        setField("locationPermissionCanceled", true)
+        setField("locationPermissionLaunchFailed", true)
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(
+            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        invoke("onResume")
+        assertFalse(field("locationPermissionCanceled") as Boolean)
+        assertFalse(field("locationPermissionLaunchFailed") as Boolean)
+        assertTrue(requests.isEmpty())
+        shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(
+            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        invoke("onResume")
+        assertEquals(setOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+            requests.single().toSet())
+    }
+
+    @Test fun incompleteLocationResultWithActualGrantDoesNotLeaveCanceledGuard() {
+        browserReadiness().clear()
+        BrowserCarPlaySettings.setDisabled(activity, false)
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        setField("awaitingLocationPermission", true)
+        setField("locationPermissionCanceled", true)
+        activity.javaClass.getDeclaredMethod("onLocationPermissionResult", Map::class.java)
+            .apply { isAccessible = true }.invoke(activity, emptyMap<String, Boolean>())
+        assertTrue(field("locationPermissionAvailable") as Boolean)
+        assertFalse(field("locationPermissionCanceled") as Boolean)
+    }
+
+    @Test fun canceledWiredPermissionContinuesUsbWithoutReopeningTheRequest() {
+        val vpnRequests = mutableListOf<Intent>()
+        setField("vpnConsent", object : ActivityResultLauncher<Intent>() {
+            override fun launch(input: Intent, options: ActivityOptionsCompat?) { vpnRequests += input }
+            override fun unregister() = Unit
+            override fun getContract() = ActivityResultContracts.StartActivityForResult()
+        })
+        val consent = Intent("test.VPN_CONSENT")
+        org.robolectric.shadows.ShadowVpnService.setPrepareResult(consent)
+        try {
+            BrowserCarPlaySettings.setDisabled(activity, false)
+            setField("wirelessEnabled", false)
+            setField("locationReportingEnabled", false)
+            setField("microphonePermissionResolved", true)
+            setField("awaitingWiredPermissions", true)
+            setField("pendingWiredPermissions", setOf(LocalNetworkPermission.PERMISSION))
+            setField("wiredPermissionsResolved", false)
+            activity.javaClass.getDeclaredMethod("onWiredPermissionResult", Map::class.java)
+                .apply { isAccessible = true }.invoke(activity, emptyMap<String, Boolean>())
+            assertEquals(listOf(consent), vpnRequests)
+            assertFalse(field("wiredPermissionsResolved") as Boolean)
+            assertFalse(field("awaitingWiredPermissions") as Boolean)
+            assertTrue(field("awaitingVpnConsent") as Boolean)
+        } finally {
+            org.robolectric.shadows.ShadowVpnService.setPrepareResult(null)
+        }
+    }
+
+    @Test fun canceledOrMismatchedLocationResultPreservesEnabledSettingAndCanRetry() {
+        val requests = mutableListOf<List<String>>()
+        setField("locationPermission", object : ActivityResultLauncher<Array<String>>() {
+            override fun launch(input: Array<String>, options: ActivityOptionsCompat?) { requests += input.toList() }
+            override fun unregister() = Unit
+            override fun getContract() = ActivityResultContracts.RequestMultiplePermissions()
+        })
+        shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(
+            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        AirPlayPersistence.saveLocationReportingEnabled(activity, true)
+        setField("locationReportingEnabled", true)
+        setField("menuOpen", false)
+        val callback = activity.javaClass.getDeclaredMethod("onLocationPermissionResult", Map::class.java)
+            .apply { isAccessible = true }
+        for (result in listOf(emptyMap(), mapOf(Manifest.permission.ACCESS_FINE_LOCATION to false))) {
+            setField("awaitingLocationPermission", true)
+            callback.invoke(activity, result)
+            assertFalse(field("awaitingLocationPermission") as Boolean)
+            assertTrue(field("locationReportingEnabled") as Boolean)
+            assertTrue(AirPlayPersistence.loadLocationReportingEnabled(activity))
+            assertTrue("Cancellation must not immediately re-open the Android dialog", requests.isEmpty())
+        }
+        invoke("requestLocationPermission")
+        assertTrue("Cancellation must not cause an automatic retry", requests.isEmpty())
+        // A deliberate off/on interaction is a new request, unlike resume or
+        // unrelated prerequisite callbacks in the same Activity session.
+        val change = activity.javaClass.getDeclaredMethod("onLocationReportingChanged", Boolean::class.javaPrimitiveType)
+            .apply { isAccessible = true }
+        change.invoke(activity, false)
+        change.invoke(activity, true)
+        assertEquals(setOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+            requests.single().toSet())
     }
 
     @Test fun disablingCarPlayClosesTheStackAndBlocksPendingStartup() {
@@ -253,6 +744,95 @@ class BrowserMainHostTest {
         invoke("maybeStartCarPlay")
         assertNull(field("controller"))
         assertEquals(1, controllers.constructed().size)
+    }
+
+    @Test fun carPlayOptOutAndRestoreKeepActiveAirPlayDisplayLoan() {
+        attachController()
+        TeslaBrowserLink.pauseCarPlayDisplay()
+        try {
+            assertTrue("AirPlay pause must reach the link worker", TeslaBrowserLink.awaitIdle())
+            assertTrue(TeslaBrowserLink.airPlayActive)
+            BrowserCarPlaySettings.setDisabled(activity, true)
+            invoke("applyBrowserSettings")
+            assertNull(field("controller"))
+            assertFalse(field("browserConnectionRequested") as Boolean)
+            assertTrue(TeslaBrowserLink.airPlayActive)
+            BrowserCarPlaySettings.setDisabled(activity, false)
+            invoke("applyBrowserSettings")
+            assertTrue(field("browserConnectionRequested") as Boolean)
+            (field("teardownExecutor") as PausedExecutorService).runAll()
+            shadowOf(Looper.getMainLooper()).idle()
+            invoke("checkBrowserCarPlay")
+            assertNull(field("controller"))
+            assertTrue(field("recoveryPendingAfterAirPlay") as Boolean)
+            assertTrue(TeslaBrowserLink.airPlayActive)
+        } finally {
+            TeslaBrowserLink.resumeCarPlayDisplay()
+            assertTrue("AirPlay cleanup must reach the link worker", TeslaBrowserLink.awaitIdle())
+        }
+    }
+
+    @Test fun reenableAfterTeardownWaitsForAirPlayToReleaseDisplay() {
+        attachController()
+        TeslaBrowserLink.pauseCarPlayDisplay()
+        try {
+            assertTrue("AirPlay pause must reach the link worker", TeslaBrowserLink.awaitIdle())
+            BrowserCarPlaySettings.setDisabled(activity, true)
+            invoke("applyBrowserSettings")
+            (field("teardownExecutor") as PausedExecutorService).runAll()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNull(field("controller"))
+            BrowserCarPlaySettings.setDisabled(activity, false)
+            invoke("applyBrowserSettings")
+            setField("wirelessPermissionsReady", true)
+            setField("vpnReady", true)
+            setField("microphonePermissionResolved", true)
+            setField("locationPermissionAvailable", true)
+            setField("pendingDisplaySize", null)
+            invoke("maybeStartCarPlay")
+            assertNull(field("controller"))
+            assertTrue(field("recoveryPendingAfterAirPlay") as Boolean)
+            assertTrue(TeslaBrowserLink.airPlayActive)
+            val generation = field("restartGeneration") as Int
+            TeslaBrowserLink.resumeCarPlayDisplay()
+            assertTrue("AirPlay release must reach the link worker", TeslaBrowserLink.awaitIdle())
+            invoke("checkBrowserCarPlay")
+            assertFalse(TeslaBrowserLink.airPlayActive)
+            assertTrue((field("restartGeneration") as Int) > generation)
+        } finally {
+            TeslaBrowserLink.resumeCarPlayDisplay()
+            assertTrue("AirPlay cleanup must reach the link worker", TeslaBrowserLink.awaitIdle())
+        }
+    }
+
+    @Test fun enablingAudioAfterStartingWithoutItRequestsMicrophoneOnlyOnce() {
+        val requests = mutableListOf<String>()
+        setField("microphonePermission", object : ActivityResultLauncher<String>() {
+            override fun launch(input: String, options: ActivityOptionsCompat?) { requests += input }
+            override fun unregister() = Unit
+            override fun getContract() = ActivityResultContracts.RequestPermission()
+        })
+        setField("microphonePermissionResolved", false)
+        setField("locationReportingEnabled", true)
+        setField("locationPermissionAvailable", false)
+        setField("awaitingLocationPermission", true) // Hold the next prerequisite.
+        BrowserCarPlayAudioSettings.saveDisabled(activity, true)
+        try {
+            invoke("requestStartupPrerequisites")
+            assertTrue(requests.isEmpty())
+            assertFalse(field("microphonePermissionResolved") as Boolean)
+
+            BrowserCarPlayAudioSettings.saveDisabled(activity, false)
+            invoke("requestStartupPrerequisites")
+            assertEquals(listOf(Manifest.permission.RECORD_AUDIO), requests)
+
+            // A denial is a resolved permission result; it must not prompt again on retry.
+            setField("microphonePermissionResolved", true)
+            invoke("requestStartupPrerequisites")
+            assertEquals(listOf(Manifest.permission.RECORD_AUDIO), requests)
+        } finally {
+            BrowserCarPlayAudioSettings.saveDisabled(activity, false)
+        }
     }
 
     @Test fun disablingDuringPrerequisiteWaitUpdatesStatusWithoutAController() {
@@ -301,9 +881,15 @@ class BrowserMainHostTest {
         shadowOf(device).setName("Car")
         shadowOf(adapter).setBondedDevices(setOf(device))
         val main = field("browserMainPage") as BrowserMainSettingsMenu
-        mockConstruction(CarBluetoothSelection::class.java).use { selections ->
-            main.view.findViewWithTag<android.widget.Button>("car_bluetooth_button").performClick()
-            shadowOf(requireNotNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog())).clickOnItem(0)
+        mockConstruction(CarBluetoothSelection::class.java, { selection, _ ->
+            `when`(selection.select(device.address)).thenReturn(null)
+        }).use { selections ->
+            // This unit test has no Activity lifecycle, so verify the callback supplied by the
+            // real host directly. A2uiCarBluetoothHostIntegrationTest exercises the resumed UI.
+            val field = main.javaClass.getDeclaredField("chooseCarDevice").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            val select = field.get(main) as (String) -> Int?
+            assertNull(select(device.address))
             assertEquals(1, selections.constructed().size)
             verify(selections.constructed().single()).select(device.address)
         }
@@ -476,6 +1062,85 @@ class BrowserMainHostTest {
         method.invoke(activity, intent)
         assertNull(shadowOf(activity).nextStartedActivityForResult)
         assertFalse(activity.isFinishing)
+    }
+
+    @Test fun allModePageFollowsHostTransportAndBackgroundOwnership() {
+        CarPlayBackgroundSession.clear()
+        BrowserCarPlaySettings.saveMode(activity, BrowserCarPlaySettings.Mode.ALL)
+        val usb = activity.getSystemService(UsbManager::class.java)
+        val device = mock(UsbDevice::class.java)
+        `when`(device.deviceName).thenReturn("test-apple")
+        `when`(device.vendorId).thenReturn(0x05ac)
+        shadowOf(usb).addOrUpdateUsbDevice(device, false)
+        assertFalse(usb.hasPermission(device))
+        val running = attachController()
+        `when`(running.configuredTransport()).thenReturn(CarPlayTransport.WIRELESS)
+        setField("wirelessEnabled", false) // The next wired preference is not this controller's transport.
+        (field("browserMainPage") as BrowserMainSettingsMenu).dispose()
+        setField("browserMainPage", null)
+        val view = invoke("buildBrowserSettingsMenu") as android.view.View
+        val page = field("browserMainPage") as BrowserMainSettingsMenu
+        assertTrue(page.draft.allTransports) // Loaded from the actual saved ALL mode.
+        page.draft.phoneAddress = null
+        page.update("Preparing", false, browserReady = false)
+        fun phoneHint(): String? {
+            page.refresh()
+            val hints = org.robolectric.util.ReflectionHelpers.getField<A2uiPageHintsView>(page, "hints")
+            return hints.messages.firstOrNull { it.first == "phone" }?.second
+        }
+        val hintView = view.findViewWithTag<androidx.compose.ui.platform.ComposeView>("connection_hints")
+        assertSame(hintView, (hintView.parent as android.widget.LinearLayout).getChildAt(0))
+        try {
+            assertEquals(activity.getString(com.shilapi.xcertplay.host.R.string.settings_hint_phone_wireless), phoneHint())
+            `when`(running.configuredTransport()).thenReturn(CarPlayTransport.WIRED)
+            assertNull(phoneHint())
+            `when`(running.isClosed()).thenReturn(true)
+            assertEquals(activity.getString(com.shilapi.xcertplay.host.R.string.settings_hint_phone_wireless), phoneHint())
+
+            // A process-owned wireless controller remains authoritative during handoff.
+            `when`(running.isClosed()).thenReturn(false)
+            `when`(running.configuredTransport()).thenReturn(CarPlayTransport.WIRELESS)
+            setField("controller", null)
+            CarPlayBackgroundSession.store(running, mock(AndroidMediaSink::class.java), 800, 480, Any(),
+                CarPlaySessionDisplay(800, 480, android.view.Surface.ROTATION_0, false, false, 800, 480)) { it() }
+            assertEquals(activity.getString(com.shilapi.xcertplay.host.R.string.settings_hint_phone_wireless), phoneHint())
+            `when`(running.configuredTransport()).thenReturn(CarPlayTransport.WIRED)
+            assertNull(phoneHint())
+            // Device removal restores the conditional hint even before the host switches transport.
+            shadowOf(usb).removeUsbDevice(device)
+            assertEquals(activity.getString(com.shilapi.xcertplay.host.R.string.settings_hint_phone_wireless), phoneHint())
+        } finally {
+            page.dispose()
+            CarPlayBackgroundSession.clear()
+            shadowOf(usb).removeUsbDevice(device)
+        }
+    }
+
+    @Test fun transportHintUsesCurrentControllerBeforeNextConnectionSettings() {
+        CarPlayBackgroundSession.clear()
+        val running = attachController()
+        `when`(running.configuredTransport()).thenReturn(CarPlayTransport.WIRELESS)
+        setField("wirelessEnabled", false) // Next attempt prefers wired; this controller is still wireless.
+        assertEquals(CarPlayTransport.WIRELESS, invoke("browserTransportForHint"))
+        // A session in the process-wide handoff still owns its original transport.
+        setField("controller", null)
+        CarPlayBackgroundSession.store(running, mock(AndroidMediaSink::class.java), 800, 480, Any(),
+            CarPlaySessionDisplay(800, 480, android.view.Surface.ROTATION_0, false, false, 800, 480)) { it() }
+        assertEquals(CarPlayTransport.WIRELESS, invoke("browserTransportForHint"))
+        `when`(running.isClosed()).thenReturn(true)
+        assertNull(invoke("browserTransportForHint"))
+        // A partially retired background session has unknown transport.
+        CarPlayBackgroundSession::class.java.getDeclaredField("sink").apply { isAccessible = true }
+            .set(CarPlayBackgroundSession, null)
+        assertTrue(CarPlayBackgroundSession.hasSession())
+        assertNull(invoke("browserTransportForHint"))
+        CarPlayBackgroundSession.clear()
+        setField("connectionSettingsLoaded", false)
+        assertNull(invoke("browserTransportForHint"))
+        setField("connectionSettingsLoaded", true)
+        assertEquals(CarPlayTransport.WIRED, invoke("browserTransportForHint"))
+        setField("wirelessEnabled", true)
+        assertEquals(CarPlayTransport.WIRELESS, invoke("browserTransportForHint"))
     }
 
     @Test fun onlyIphoneAttachmentSelectsWiredTransport() {

@@ -20,6 +20,11 @@ class PreparationLayoutTest {
         val method = CarPlayHostActivity::class.java.getDeclaredMethod("buildContentView")
         method.isAccessible = true
         val root = method.invoke(activity) as android.widget.FrameLayout
+        // This test measures the independent preparation panel on a detached tree.
+        // The settings overlay contains ComposeView, which requires an attached window.
+        val settings = CarPlayHostActivity::class.java.getDeclaredField("settingsMenu")
+            .apply { isAccessible = true }.get(activity) as View
+        settings.visibility = View.GONE
         // The viewport is named; a video-only overlay can be inserted before it.
         val viewport = CarPlayHostActivity::class.java.getDeclaredField("connectionPanel")
             .apply { isAccessible = true }.get(activity) as FrameLayout

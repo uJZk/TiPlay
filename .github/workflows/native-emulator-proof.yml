@@ -43,7 +43,7 @@ jobs:
           java-version: '25'
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
-          packages: platform-tools platforms;android-37.0 build-tools;36.0.0 emulator system-images;android-35;google_apis;x86_64
+          packages: platform-tools platforms;android-37.0 platforms;android-37.1 build-tools;36.0.0 emulator system-images;android-35;google_apis;x86_64
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
       - name: Ensure FFmpeg fixture tools on hosted runner
         shell: bash

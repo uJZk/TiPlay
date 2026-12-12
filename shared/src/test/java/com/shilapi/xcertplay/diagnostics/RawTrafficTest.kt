@@ -11,6 +11,48 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class RawTrafficTest {
+    @Test fun clearRejectsAParentThatCannotBeEnumeratedAndRetainsFailureState() {
+        val directory = java.nio.file.Files.createTempDirectory("traffic-clear-unavailable").toFile()
+        val blockedParent = File(directory, "logs").apply { writeText("not a directory") }
+        val file = File(blockedParent, "raw-traffic-current.tsv.zst")
+        try {
+            RawTraffic.configure(file, true, compressed = true)
+            RawTraffic.configure(file, false, compressed = true)
+            val failures = RawTraffic.integrity().getValue("failures") as Long
+            assertTrue(failures > 0)
+            try {
+                RawTraffic.clear()
+                fail("A failed scan must not be treated as an empty directory")
+            } catch (error: IllegalStateException) {
+                assertEquals("Could not inspect retained captures", error.message)
+            }
+            assertEquals(failures, RawTraffic.integrity()["failures"])
+        } finally {
+            blockedParent.delete()
+            blockedParent.mkdir()
+            RawTraffic.clear()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun clearRemovesRetainedCapturesAndLeavesUnrelatedFiles() {
+        val directory = java.nio.file.Files.createTempDirectory("traffic-clear-retained").toFile()
+        val current = File(directory, "raw-traffic-current.tsv.zst")
+        val previous = File(directory, "raw-traffic-previous.tsv.zst")
+        val legacy = File(directory, "raw-traffic.tsv")
+        val unrelated = File(directory, "keep.txt")
+        try {
+            listOf(current, previous, legacy, unrelated).forEach { it.writeText("data") }
+            RawTraffic.configure(current, false, compressed = true)
+            RawTraffic.clear()
+            assertFalse(current.exists())
+            assertFalse(previous.exists())
+            assertFalse(legacy.exists())
+            assertTrue(unrelated.exists())
+            RawTraffic.clear() // An empty directory is also a successful clear.
+        } finally { directory.deleteRecursively() }
+    }
+
     @Test fun bulkEncodingPreservesByteRangesPaddingAndUtf8ChannelNames() {
         val directory = java.nio.file.Files.createTempDirectory("traffic-byte-ranges").toFile()
         val file = File(directory, "capture.tsv")

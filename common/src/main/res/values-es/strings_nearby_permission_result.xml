@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_nearby_incomplete">Los permisos de dispositivos cercanos no se han concedido por completo.</string>
+</resources>

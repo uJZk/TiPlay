@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_phone_about_tagline">車のブラウザで CarPlay と AirPlay を。</string>
+    <string name="settings_phone_about_description">TiPlay は Android スマートフォンで iPhone の CarPlay を受信し、車のブラウザに表示します。AirPlay にも対応しています。\n\n公開版の CarPlay には試験的なアクセサリー識別情報を使用しています。互換性はデバイスによって異なります。TiPlay は Apple 認証製品ではありません。</string>
+</resources>

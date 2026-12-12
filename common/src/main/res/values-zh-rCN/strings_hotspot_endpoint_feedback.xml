@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_hotspot_endpoint_saved">设置已保存。</string>
+    <string name="settings_hotspot_endpoint_partial_failure">部分更改可能已保存，但连接状态可能尚未更新。请检查设置。</string>
+    <string name="settings_hotspot_endpoint_port_mismatch">已保存端口与当前监听端口不同。请选择“保存”以应用。</string>
+</resources>

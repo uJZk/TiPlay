@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_update_channel">Канал оновлень</string>
+    <string name="settings_update_channel_stable">Стабільний</string>
+    <string name="settings_update_channel_beta">Бета</string>
+    <string name="settings_update_no_available">Немає доступних оновлень</string>
+    <string name="settings_update_available_version">Доступне оновлення: %1$s</string>
+    <string name="settings_update_explanation">Під час відкриття TiPlay програма намагається перевіряти оновлення щодня. Потрібне підключення до інтернету; якщо перевірка не вдалася, спробуйте пізніше. Бета-канал також містить стабільні версії.</string>
+    <string name="settings_update_check_failed">Не вдалося перевірити оновлення. Спробуйте пізніше.</string>
+    <string name="settings_update_development_build">У версії для розробки оновлення недоступні.</string>
+    <string name="settings_update_apk_unreadable">Не вдалося прочитати оновлення. Завантажте його ще раз.</string>
+    <string name="settings_update_apk_wrong_package">Це оновлення призначене для іншої програми.</string>
+    <string name="settings_update_apk_not_newer">Це оновлення не новіше за встановлену програму.</string>
+    <string name="settings_update_install_retry">Відкрити установник знову</string>
+    <string name="settings_update_channel_checking_short">Перевірка…</string>
+    <string name="settings_update_channel_no_update_short">Оновлень немає</string>
+    <string name="settings_update_channel_available_short">Є оновлення</string>
+    <string name="settings_update_channel_failed_short">Помилка перевірки</string>
+</resources>

@@ -418,6 +418,12 @@ inventing a track title or artwork.
 ## CarPlay coexistence
 
 AirPlay borrows only `mainScreen`, preserving CarPlay audio for mixed output.
+If the driver disables CarPlay during ordinary AirPlay playback, the phone host
+retires the CarPlay controller without waiting for AirPlay to end. If the
+driver re-enables it while teardown is still finishing and AirPlay remains active,
+the host defers rebuilding until AirPlay ends; normal browser readiness
+and CarPlay enablement gates still apply. These are source-level lifecycle rules;
+they do not establish uninterrupted playback or recovery on an iPhone and vehicle.
 `changeModes` transfer 3 requests the loan; only a new `modesChanged` resource 1
 `entity` confirms it. A successful write/RTSP reply or `permanentEntity` is insufficient.
 Transfer 4 returns it; CarPlay display/input resumes only after controller ownership

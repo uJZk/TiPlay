@@ -31,7 +31,7 @@ export function directiveSeekTarget(media, directive, initial = false) {
 }
 /** TiPlay owns playback; Video.js controls and iPhone directives share its measured clock. */
 export function createAirPlayControls(stage, send, lang = 'en', { fetchPhone, credentials, host,
-  loadPlayer = () => import('./videojs-player.js') } = {}) {
+  loadPlayer = () => import('./videojs-player.js'), onFailure = null } = {}) {
   const layer = document.createElement('div');
   layer.className = 'airplay-player'; layer.hidden = true;
   const stopText = lang === 'zh' ? '结束投放' : 'Stop casting';
@@ -41,6 +41,25 @@ export function createAirPlayControls(stage, send, lang = 'en', { fetchPhone, cr
   let outputWasAllowed = true;
   let diagnostics = null, photo = null, preparation = false, playerKind = null, carPlayRunning = false;
   let playerModule = null, artworkURL = null;
+  let visualFailure = null, controlFailure = null, failureSerial = 0, retiredVisual = false, retiredVisible = false;
+  const syncFailure = () => {
+    if (visualFailure) onFailure?.('visual', { id: visualFailure.id, text: visualFailure.text, visible: retiredVisual ? retiredVisible : !layer.hidden });
+    if (controlFailure) onFailure?.('controls', { id: controlFailure.id, text: controlFailure.text, visible: !layer.hidden });
+  };
+  const clearVisual = () => { if (visualFailure) { visualFailure = null; retiredVisual = retiredVisible = false; onFailure?.('visual', null); } };
+  const clearControl = () => { if (controlFailure) { controlFailure = null; onFailure?.('controls', null); } };
+  const publishFailure = (text, kind, terminal = false) => {
+    const slot = terminal ? 'visual' : 'controls';
+    const current = terminal ? visualFailure : controlFailure;
+    if (!current || current.text !== text || current.kind !== kind || current.owner !== state?.id || current.resourceKey !== key) {
+      const next = { id: ++failureSerial, text, kind, owner: state?.id, resourceKey: key };
+      if (terminal) { visualFailure = next; retiredVisual = false; } else controlFailure = next;
+    }
+    syncFailure();
+  };
+  // A missing visual item may mean receiver-driven failure teardown. Any audio
+  // item can have existed behind it before teardown, even with a later ID.
+  const preserveFailureFor = next => Boolean(visualFailure && (!next || next.id === visualFailure.owner || next.kind === 'audio'));
   const artwork = createAirPlayArtwork(fetchPhone, url => {
     artworkURL = url;
     if (state?.kind === 'audio' && playerKind === 'audio') updateAudio(state);
@@ -53,7 +72,10 @@ export function createAirPlayControls(stage, send, lang = 'en', { fetchPhone, cr
   };
   for (const element of [layer]) for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'keydown', 'keyup'])
     element.addEventListener(type, event => event.stopPropagation());
-  function clear() {
+  function clear({ keepFailure = false } = {}) {
+    clearControl();
+    if (!keepFailure) clearVisual();
+    else if (visualFailure && !retiredVisual) { retiredVisual = true; retiredVisible = !layer.hidden; }
     diagnostics?.dispose(); diagnostics = null;
     loading?.abort(); loading = null;
     clearInterval(timer); timer = null;
@@ -68,6 +90,7 @@ export function createAirPlayControls(stage, send, lang = 'en', { fetchPhone, cr
     key = null; metadata = sourceReady = terminalFailure = false; waiting = false; outputWasAllowed = true;
     appliedRevision = appliedSeekRevision = appliedTrackRevision = -1;
     layer.hidden = true;
+    if (keepFailure) syncFailure();
   }
   function beginPreparation() {
     preparation = true;
@@ -86,11 +109,13 @@ export function createAirPlayControls(stage, send, lang = 'en', { fetchPhone, cr
   const failureText = error => /HDR|SDR/.test(error?.message || '')
     ? (lang === 'zh' ? '此视频需要 HDR，TiPlay 仅支持 SDR 视频' : 'This video requires HDR. TiPlay supports SDR video.')
     : (lang === 'zh' ? '无法播放视频，请从 iPhone 重试。' : 'Unable to play video. Try again from your iPhone.');
-  function showFailure(error) {
+  function showFailure(error, messageText = failureText(error)) {
     finishPreparation();
-    if (player) { player.fail(failureText(error)); return; }
+    if (onFailure) publishFailure(messageText, 'controls', terminalFailure);
+    if (player) { player.fail(messageText, Boolean(onFailure)); return; }
+    if (onFailure) return;
     const message = document.createElement('p'); message.className = 'airplay-error'; message.role = 'alert';
-    message.textContent = failureText(error); layer.append(message);
+    message.textContent = messageText; layer.append(message);
   }
   function report() {
     if (!state || state.kind === 'audio' || state.kind === 'photo') return;
@@ -178,7 +203,7 @@ export function createAirPlayControls(stage, send, lang = 'en', { fetchPhone, cr
   }
   async function openAudio(next) {
     const currentKey = `audio:${next.id}:${host()}`;
-    clear(); key = currentKey; layer.hidden = carPlayRunning;
+    clear({ keepFailure: preserveFailureFor(next) }); key = currentKey; layer.hidden = carPlayRunning;
     const abort = loading = new AbortController();
     try {
       const { createAudioPlayer } = await loadModule();
@@ -196,12 +221,14 @@ export function createAirPlayControls(stage, send, lang = 'en', { fetchPhone, cr
         onSkipBack: () => control('skip-back'), onSkipForward: () => control('skip-forward') });
       playerKind = 'audio'; updateAudio(state);
     } catch (error) {
-      if (!abort.signal.aborted && key === currentKey && !disposed) showFailure(error);
+      if (!abort.signal.aborted && key === currentKey && !disposed) showFailure(error, lang === 'zh'
+        ? '无法显示 AirPlay 音频控制，请重新加载本页。'
+        : 'Unable to show AirPlay audio controls. Reload this page.');
     }
   }
   async function openPhoto(next) {
     const currentKey = `${next.id}:${host()}:${next.resource}`;
-    clear(); key = currentKey; layer.hidden = next.outputAllowed === false;
+    clear({ keepFailure: preserveFailureFor(next) }); key = currentKey; layer.hidden = next.outputAllowed === false;
     const abort = loading = new AbortController();
     try {
       const [{ createPhotoPresenter }, { createPhotoPlayer }] = await Promise.all([import('./airplay-photo.js'), loadModule()]);
@@ -211,10 +238,12 @@ export function createAirPlayControls(stage, send, lang = 'en', { fetchPhone, cr
       }, stopText }); playerKind = 'photo';
       photo = createPhotoPresenter(player.surface, { fetchResource: (url, init) => fetchMediaResource((resource, options) => fetchPhone(new URL(resource).pathname + new URL(resource).search, options), url, init, { signal: abort.signal }), signal: abort.signal });
       await photo.load(`http://${host()}${resourceRoute(next)}`);
+      if (!abort.signal.aborted && key === currentKey && visualFailure?.owner === next.id) clearVisual();
     } catch (error) {
       if (!abort.signal.aborted && key === currentKey && !disposed) {
-        const message = document.createElement('p'); message.className = 'airplay-error'; message.role = 'alert';
-        message.textContent = lang === 'zh' ? '无法显示照片，请从 iPhone 重试。' : 'Unable to display photo. Try again from your iPhone.'; layer.append(message);
+        const text = lang === 'zh' ? '无法显示照片，请从 iPhone 重试。' : 'Unable to display photo. Try again from your iPhone.';
+        if (onFailure) publishFailure(text, 'photo', true);
+        else { const message = document.createElement('p'); message.className = 'airplay-error'; message.role = 'alert'; message.textContent = text; layer.append(message); }
         send({ k: 'ap-state', id: next.id, failed: true });
       }
     }
@@ -223,7 +252,7 @@ export function createAirPlayControls(stage, send, lang = 'en', { fetchPhone, cr
     const currentKey = `${next.id}:${host()}:${next.resource}`;
     const resume = forced && player && key === currentKey && appliedRevision === next.revision
       ? { time: player.media.currentTime, rate: player.media.playbackRate } : null;
-    clear(); key = currentKey;
+    clear({ keepFailure: preserveFailureFor(next) }); key = currentKey;
     layer.hidden = next.outputAllowed === false || next.videoShown === false;
     beginPreparation();
     const abort = loading = new AbortController();
@@ -289,7 +318,7 @@ export function createAirPlayControls(stage, send, lang = 'en', { fetchPhone, cr
           if (event === 'error' && !forceProxy && media.error?.name !== 'NotSupportedError') {
             observation.event('proxy-fallback'); void open(state, true); return;
           }
-          if (event === 'playing') finishPreparation();
+          if (event === 'playing') { finishPreparation(); if (visualFailure?.owner === next.id) clearVisual(); }
           else if (event === 'error') { terminalFailure = true; showFailure(media.error); }
           else syncPreparation();
           report();
@@ -314,36 +343,41 @@ export function createAirPlayControls(stage, send, lang = 'en', { fetchPhone, cr
     }
   }
   return {
-    update(value) {
+    update(value, { sessionEnded = false } = {}) {
       if (disposed) return;
       const next = playbackState(value);
       state = next; directive = next;
-      if (!next) { clear(); return; }
+      if (!next) { clear({ keepFailure: !sessionEnded && preserveFailureFor(null) }); return; }
       if (next.kind === 'audio') {
-        if (carPlayRunning) { if (key) clear(); return; }
+        if (carPlayRunning) { if (key) clear({ keepFailure: preserveFailureFor(next) }); return; }
         const nextKey = `audio:${next.id}:${host()}`;
         if (key !== nextKey) void openAudio(next);
         else updateAudio(next);
+        syncFailure();
         return;
       }
       if (next.kind === 'photo') {
-        if (!next.resource && key) clear();
+        if (!next.resource && key) clear({ keepFailure: preserveFailureFor(next) });
         if (next.resource && key !== `${next.id}:${host()}:${next.resource}`) void openPhoto(next);
         layer.hidden = next.outputAllowed === false;
+        if (visualFailure?.owner === next.id && next.resource) retiredVisual = false;
+        syncFailure();
         return;
       }
       layer.hidden = next.outputAllowed === false || next.videoShown === false;
-      if (!next.resource || !Number.isSafeInteger(next.revision)) { clear(); return; }
+      if (!next.resource || !Number.isSafeInteger(next.revision)) { clear({ keepFailure: preserveFailureFor(next) }); return; }
       const nextKey = `${next.id}:${host()}:${next.resource}`;
       if (key !== nextKey) open(next);
       else if (terminalFailure) report();
       else applyDirective();
+      if (visualFailure?.owner === next.id) retiredVisual = false;
+      syncFailure();
     },
     setCarPlayRunning(value) {
       if (disposed) return;
       const changed = carPlayRunning !== Boolean(value); carPlayRunning = Boolean(value);
       if (!changed || state?.kind !== 'audio') return;
-      if (carPlayRunning) clear();
+      if (carPlayRunning) clear({ keepFailure: preserveFailureFor(state) });
       else void openAudio(state);
     },
     videoActive: () => !disposed && (state?.kind === 'audio' ? !carPlayRunning

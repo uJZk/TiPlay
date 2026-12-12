@@ -1,0 +1,4 @@
+<resources>
+    <string name="settings_local_network_unknown">ローカルネットワークの権限が許可されていません。再試行するか、アプリの権限設定を開いてください。</string>
+    <string name="settings_local_network_open_settings">アプリの権限設定を開く</string>
+</resources>

@@ -1,0 +1,4 @@
+<resources>
+    <string name="settings_wired_permission_launch_failed">No se pudo abrir la solicitud de permiso de red local USB. Revisa la lista de permisos e inténtalo de nuevo.</string>
+    <string name="settings_location_permission_launch_failed">No se pudo abrir la solicitud de permiso de ubicación. Revisa la lista de permisos e inténtalo de nuevo.</string>
+</resources>

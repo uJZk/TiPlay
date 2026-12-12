@@ -12,7 +12,7 @@
     <string name="settings_browser_page_address_hint">TiPlay 頁面的 HTTPS 網址。只有自行發布頁面時才需要修改。下次開啟連結時生效。</string>
     <string name="settings_browser_page_address_invalid">請輸入以 https:// 開頭且不含 # 的網址。</string>
     <string name="settings_browser_pairing_code">配對碼</string>
-    <string name="settings_browser_pairing_code_description">車機瀏覽器需要配對碼%1$s才能顯示 CarPlay。產生新配對碼後請在網頁中填寫新的配對碼。</string>
+    <string name="settings_browser_pairing_code_description">車載瀏覽器使用配對碼 %1$s 連線。產生新碼會中斷目前連線，請使用新碼重新連線。</string>
     <string name="settings_browser_pairing_code_new">產生新配對碼</string>
     <string name="settings_browser_link_car">在車機的瀏覽器中開啟此連結：</string>
     <string name="settings_browser_link_other">其他瀏覽器（如 Safari、Firefox）：在連上本機熱點的裝置上開啟此連結：</string>

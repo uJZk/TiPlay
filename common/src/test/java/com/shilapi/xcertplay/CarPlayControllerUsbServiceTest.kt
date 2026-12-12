@@ -135,8 +135,11 @@ class CarPlayControllerUsbServiceTest {
         assertEquals(listOf("wired iPhone not listed by Android; USB devices=[]",
             "wired iPhone not listed by Android; USB devices=[0781:5567 /dev/bus/usb/001/003]"),
             logs.filter { it.startsWith("wired iPhone") })
-        // The report keeps the lines as they are.
-        logs.filter { it.startsWith("wired iPhone not listed") }.forEach { assertEquals(it, DiagnosticRedactor.redact(it)) }
+        // Standard reports retain the USB identity but redact the device-node path.
+        val redacted = logs.filter { it.startsWith("wired iPhone not listed") }.map { DiagnosticRedactor.redact(it) }
+        assertEquals("wired iPhone not listed by Android; USB devices=[]", redacted[0])
+        assertEquals("wired iPhone not listed by Android; USB devices=[0781:5567 [path]", redacted[1])
+        assertFalse(redacted[1]!!.contains("/dev/bus/usb"))
 
         // Then the iPhone: found as before.
         shadowOf(usb).addOrUpdateUsbDevice(usbDevice(0x05ac, 0x12a8, "/dev/bus/usb/001/004"), false)

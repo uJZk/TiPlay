@@ -10,6 +10,7 @@ import android.view.SurfaceHolder
 import com.shilapi.xcertplay.airplay.AirPlayIdentity
 import com.shilapi.xcertplay.media.AndroidMediaSink
 import com.shilapi.xcertplay.media.CarPlayNowPlaying
+import com.shilapi.xcertplay.orchestration.CarPlayRunMode
 import com.shilapi.xcertplay.orchestration.CarPlayController
 import com.shilapi.xcertplay.orchestration.MfiTarget
 import java.nio.ByteBuffer
@@ -35,6 +36,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.util.concurrent.PausedExecutorService
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowActivity
 import org.robolectric.shadows.ShadowMediaCodec
 
 /**
@@ -88,6 +93,20 @@ class SmoothVideoHostLifecycleTest {
         AirPlayPersistence.saveSmoothVideo(activity, false)
         controllerConstruction.close()
         browserReadiness().clear()
+    }
+
+    @Test fun browserSessionStartsWithoutMicrophonePermissionWhenCarPlayAudioIsDisabled() {
+        AirPlayPersistence.saveRunMode(activity, CarPlayRunMode.PHONE_BROWSER)
+        BrowserCarPlaySettings.setDisabled(activity, false)
+        BrowserCarPlayAudioSettings.saveDisabled(activity, true)
+        try {
+            allowStartup()
+            setField("microphonePermissionResolved", false)
+            invoke("maybeStartCarPlay")
+            assertNotNull("CarPlay can start without audio or microphone access", getField("controller"))
+        } finally {
+            BrowserCarPlayAudioSettings.saveDisabled(activity, false)
+        }
     }
 
     // (1) The maintainer's sequence: Smooth video turned on, the reconnect stopped at a prerequisite, so
@@ -153,7 +172,8 @@ class SmoothVideoHostLifecycleTest {
     // (2) The recreate branch: the host that owns the session reconnects for a changed Smooth video
     // setting. Its restart keeps it as owner; before it recreates itself it must free the slot, or the new
     // instance (another object) would only poll a session that no longer exists.
-    @Test fun aHostRebuildingItsVideoViewReleasesTheSessionSlotFirst() {
+    @Test @Config(shadows = [RecreateBoundaryShadow::class])
+    fun aHostRebuildingItsVideoViewReleasesTheSessionSlotFirst() {
         setField("smoothVideo", false)
         allowStartup()
         val controller = mock(CarPlayController::class.java)
@@ -171,6 +191,9 @@ class SmoothVideoHostLifecycleTest {
 
         finishTeardown()
 
+        val recreate = Shadow.extract<RecreateBoundaryShadow>(activity)
+        assertEquals(1, recreate.calls)
+        assertFalse("The session slot must be empty when recreation is requested", recreate.sessionAtRecreate)
         assertNull(getField("controller"))
         assertFalse("The rebuilding host must not keep the session slot", CarPlayBackgroundSession.isOwner(activity))
         assertFalse(CarPlayBackgroundSession.hasSession())
@@ -275,6 +298,18 @@ class SmoothVideoHostLifecycleTest {
         assertTrue("The codec worker can now release its output surface", closing.awaitVideoReleased(5_000))
         assertFalse("Actual release cleans the retiring set without another UI or teardown task",
             closing in retiringSinks())
+    }
+
+    /** Record the recreation boundary; this test creates the new host explicitly below. */
+    @Implements(CarPlayHostActivity::class)
+    class RecreateBoundaryShadow : ShadowActivity() {
+        var calls = 0
+        var sessionAtRecreate = true
+
+        @Implementation override fun recreate() {
+            calls++
+            sessionAtRecreate = CarPlayBackgroundSession.hasSession()
+        }
     }
 
     /** A fake native codec call that ignores close's interrupt until the test lets it return. */

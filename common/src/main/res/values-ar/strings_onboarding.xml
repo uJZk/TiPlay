@@ -3,7 +3,7 @@
     <string name="onboarding_help">قائمة التحقق من الأذونات</string>
     <string name="onboarding_finish">فتح الإعدادات الرئيسية</string>
     <string name="settings_browser_waiting_connection">بانتظار اتصال المتصفح</string>
-    <string name="onboarding_permissions_body">اسمح بالأذونات الناقصة. يعرض كل صف الحالة الحالية ويعيد فحصها عند العودة من الإعدادات. تتطلب المكالمات وSiri الميكروفون. يطلب النظام إذن USB عند توصيل الكابل. بعد الإعداد افتح رابط الاقتران في متصفح السيارة.</string>
+    <string name="onboarding_permissions_body">راجع الأذونات أدناه. سيُعاد التحقق منها عند العودة إلى التطبيق.</string>
     <string name="onboarding_grant_missing">السماح بالأذونات الناقصة</string>
     <string name="onboarding_usb_vpn">السماح باتصال USB VPN</string>
     <string name="onboarding_permissions_ready">تم منح الأذونات. تحقق من إعدادات النظام أدناه.</string>

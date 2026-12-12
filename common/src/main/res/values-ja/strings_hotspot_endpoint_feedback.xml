@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_hotspot_endpoint_saved">設定を保存しました。</string>
+    <string name="settings_hotspot_endpoint_partial_failure">一部の変更が保存された可能性がありますが、接続に反映されていない可能性があります。設定を確認してください。</string>
+    <string name="settings_hotspot_endpoint_port_mismatch">保存済みポートが現在の待受ポートと異なります。適用するには「保存」を選択してください。</string>
+</resources>

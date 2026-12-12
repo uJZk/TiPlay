@@ -16,4 +16,7 @@
     <string name="settings_hotspot_reading">Reading hotspot information…</string>
     <string name="settings_hotspot_read_success">Hotspot information read. Check the name and password before connecting.</string>
     <string name="settings_hotspot_read_partial">Hotspot name read. The password is unavailable; enter it manually.</string>
+    <string name="settings_hotspot_read_incomplete">Could not read all hotspot details. Nothing was applied. Check them manually.</string>
+    <string name="settings_hotspot_read_changed">The fields changed while reading. Nothing was applied.</string>
+    <string name="settings_hotspot_read_security_mismatch">The hotspot is password protected. Choose its security type and try again.</string>
 </resources>

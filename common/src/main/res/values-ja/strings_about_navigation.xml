@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_about_open_failed">アプリ情報を開けませんでした。もう一度お試しください。</string>
+</resources>

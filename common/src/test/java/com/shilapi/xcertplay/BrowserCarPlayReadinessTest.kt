@@ -25,6 +25,31 @@ class BrowserCarPlayReadinessTest {
         assertEquals(viewport, readiness.readyViewport())
     }
 
+    @Test fun statusSeparatesAuthenticatedConnectionAndVideoCapability() {
+        assertEquals(BrowserCarPlayReadiness.State.DISCONNECTED, readiness.state())
+        readiness.seen("page")
+        assertEquals(BrowserCarPlayReadiness.State.PROBING, readiness.state())
+        readiness.report(viewport.copy(videoCapabilities = null))
+        assertEquals(BrowserCarPlayReadiness.State.PROBING, readiness.state())
+        readiness.report(viewport.copy(videoCapabilities = BrowserVideoCapabilities(false, false, 0, 0)))
+        assertEquals(BrowserCarPlayReadiness.State.UNSUPPORTED, readiness.state())
+        assertNull(readiness.readyViewport())
+        readiness.report(viewport)
+        assertEquals(BrowserCarPlayReadiness.State.READY, readiness.state())
+        assertEquals(viewport, readiness.readyViewport())
+        now = BrowserCarPlayReadiness.TIMEOUT_MILLIS
+        assertEquals(BrowserCarPlayReadiness.State.DISCONNECTED, readiness.state())
+        readiness.seen("page")
+        assertEquals(BrowserCarPlayReadiness.State.READY, readiness.state())
+        readiness.seen("replacement")
+        assertEquals(BrowserCarPlayReadiness.State.PROBING, readiness.state())
+        readiness.gone("page")
+        assertEquals(BrowserCarPlayReadiness.State.PROBING, readiness.state())
+        now += BrowserCarPlayReadiness.TIMEOUT_MILLIS
+        assertEquals(BrowserCarPlayReadiness.State.DISCONNECTED, readiness.state())
+        assertNull(readiness.readyViewport())
+    }
+
     @Test fun heartbeatExpiryAndByeBlockFurtherAttempts() {
         readiness.seen("page")
         readiness.report(viewport)
@@ -69,4 +94,26 @@ class BrowserCarPlayReadinessTest {
         readiness.gone("audio-page")
         assertNull(readiness.liveViewport())
     }
+
+    @Test fun mirrorCodecWarningUsesOnlyFreshReportsOfBothMissingCodecs() {
+        assertFalse(readiness.snapshot().airPlayMirrorCodecsUnsupported)
+        readiness.seen("page")
+        assertEquals(BrowserCarPlayReadiness.State.PROBING, readiness.snapshot().state)
+        assertFalse(readiness.snapshot().airPlayMirrorCodecsUnsupported)
+        readiness.report(viewport.copy(videoCapabilities = BrowserVideoCapabilities(false, false, 0, 0)))
+        assertTrue(readiness.snapshot().airPlayMirrorCodecsUnsupported)
+        readiness.report(viewport.copy(videoCapabilities = BrowserVideoCapabilities(true, false, 0, 0)))
+        assertEquals(BrowserCarPlayReadiness.State.UNSUPPORTED, readiness.snapshot().state)
+        assertFalse(readiness.snapshot().airPlayMirrorCodecsUnsupported)
+        readiness.report(viewport)
+        assertFalse(readiness.snapshot().airPlayMirrorCodecsUnsupported)
+        readiness.report(viewport.copy(videoCapabilities = BrowserVideoCapabilities(false, false, 0, 0)))
+        now = BrowserCarPlayReadiness.TIMEOUT_MILLIS
+        assertEquals(BrowserCarPlayReadiness.State.DISCONNECTED, readiness.snapshot().state)
+        assertFalse(readiness.snapshot().airPlayMirrorCodecsUnsupported)
+        readiness.seen("replacement")
+        assertEquals(BrowserCarPlayReadiness.State.PROBING, readiness.snapshot().state)
+        assertFalse(readiness.snapshot().airPlayMirrorCodecsUnsupported)
+    }
+
 }

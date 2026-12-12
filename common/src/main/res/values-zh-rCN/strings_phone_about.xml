@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_phone_about_tagline">在车载浏览器中使用 CarPlay 和 AirPlay。</string>
+    <string name="settings_phone_about_description">TiPlay 通过安卓手机接收 iPhone 的 CarPlay，并在车载浏览器中显示。也支持 AirPlay 投屏。\n\n公开发行版的 CarPlay 功能使用实验性配件身份。兼容性因设备而异。TiPlay 未经 Apple 认证。</string>
+</resources>

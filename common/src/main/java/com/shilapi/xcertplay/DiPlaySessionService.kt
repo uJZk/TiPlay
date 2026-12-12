@@ -64,7 +64,7 @@ class DiPlaySessionService : Service() {
             val session = CarPlayBackgroundSession.snapshot()?.controller
             val phoneBrowser = AirPlayPersistence.isPhoneBrowserMode(this, session)
             if (Build.VERSION.SDK_INT >= 30 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
-                (if (phoneBrowser) !BrowserCarPlayAudioSettings.disabled(this) else CarBluetoothAudio.effective(this, session) == CarBluetoothAudio.OFF)) {
+                (if (phoneBrowser) BrowserPermissionStatus.needsMicrophone(this) else CarBluetoothAudio.effective(this, session) == CarBluetoothAudio.OFF)) {
                 types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             }
             // Without it Android stops location updates while another car app (the reversing camera,

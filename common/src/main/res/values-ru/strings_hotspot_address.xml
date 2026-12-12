@@ -27,6 +27,8 @@
     <string name="settings_hotspot_shizuku_not_running">Shizuku не запущен. Запускайте его заново после каждой перезагрузки телефона — через беспроводную отладку (нужен Wi-Fi) или с компьютера по USB.</string>
     <string name="settings_hotspot_shizuku_permission">Shizuku ещё не разрешил TiPlay.</string>
     <string name="settings_hotspot_shizuku_allow">Разрешить TiPlay в Shizuku</string>
+    <string name="settings_hotspot_shizuku_request_failed">Не удалось запустить запрос разрешения Shizuku. Повторите попытку.</string>
+    <string name="settings_hotspot_shizuku_result_unknown">Не удалось подтвердить результат запроса разрешения Shizuku. Повторите попытку.</string>
     <string name="settings_hotspot_shizuku_denied">Shizuku не разрешил TiPlay. Разрешите TiPlay в приложении Shizuku и вернитесь сюда.</string>
     <string name="settings_hotspot_shizuku_blocked">Этот телефон не позволяет Shizuku менять адрес точки доступа. Выберите другой способ.</string>
     <string name="settings_hotspot_shizuku_left">TiPlay не может удалить адрес, добавленный через Shizuku. Он исчезнет при перезапуске точки доступа.</string>
@@ -38,5 +40,6 @@
     <string name="settings_hotspot_vpn_wired">Проводное подключение CarPlay в TiPlay использует VPN. VPN для адреса точки доступа включится после окончания этого подключения.</string>
     <string name="settings_hotspot_vpn_revoked">VPN выключен в настройках Android или другим VPN-приложением.</string>
     <string name="settings_hotspot_vpn_failed">Не удалось включить VPN. TiPlay попробует снова при открытии или подключении; если ошибка повторяется, выберите другой способ.</string>
+    <string name="settings_hotspot_vpn_permission_check_failed">Не удалось проверить разрешение VPN. Повторите попытку.</string>
     <string name="settings_hotspot_vpn_no_consent_screen">Этот телефон не может показать экран разрешения VPN в Android.</string>
 </resources>

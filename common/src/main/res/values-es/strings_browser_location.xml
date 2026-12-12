@@ -3,4 +3,7 @@
     <string name="settings_browser_location_disable">Desactivar ubicación del navegador</string>
     <string name="settings_browser_location_disable_description">Usar la ubicación del propio iPhone.</string>
     <string name="settings_browser_location_permission_reason">El permiso permite usar el GPS de alta precisión de Android para identificar el sistema de coordenadas del navegador y proporcionar la ubicación hasta confirmarlo.</string>
+    <string name="settings_wireless_location_permission_reason">Algunas conexiones inalámbricas en versiones anteriores de Android pueden necesitar permiso de ubicación.</string>
+    <string name="settings_browser_location_enabled_status">Ubicación del navegador activada</string>
+    <string name="settings_browser_location_disabled_status">Ubicación del navegador desactivada</string>
 </resources>

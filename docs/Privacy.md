@@ -10,6 +10,9 @@ You initiate diagnostic export. Standard records redacted Android and webpage lo
 and reapplies redaction to retained historical messages before exporting TXT. Debug
 records incoming CarPlay/webpage streams and full Android/web diagnostic messages
 without redaction; these may contain private media, credentials and identifiers.
+Some connection and media system-log entries omit addresses, authentication bytes
+or detailed exception text when written. This does not sanitize raw Debug captures or
+guarantee that reports contain no sensitive information.
 Debug is opt-in and persists while enabled. Restarting resumes capture and opens
 its log dialog. Minimize hides the dialog while recording continues. Advanced
 settings provides a Debug switch and View logs button. Enabling does not open the

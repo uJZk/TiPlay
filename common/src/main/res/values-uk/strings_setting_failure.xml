@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_change_incomplete">Не вдалося перевірити, чи набрала зміна чинності. Перевірте параметр.</string>
+    <string name="settings_unknown_value">Невідомо</string>
+    <string name="settings_change_unknown">Не вдалося визначити стан. Відкрийте цю сторінку знову.</string>
+</resources>

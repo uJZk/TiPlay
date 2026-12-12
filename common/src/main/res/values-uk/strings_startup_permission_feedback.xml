@@ -1,0 +1,4 @@
+<resources>
+    <string name="settings_wired_permission_launch_failed">Не вдалося відкрити запит дозволу локальної мережі USB. Перевірте список дозволів і повторіть спробу.</string>
+    <string name="settings_location_permission_launch_failed">Не вдалося відкрити запит дозволу геолокації. Перевірте список дозволів і повторіть спробу.</string>
+</resources>

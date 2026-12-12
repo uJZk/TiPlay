@@ -11,6 +11,81 @@ npm install --prefix /tmp/pw playwright-core
 NODE_PATH=/tmp/pw/node_modules CHROMIUM=/path/to/chromium node tests/web-e2e/media-clock.mjs
 ```
 
+## Connection form feedback and focus
+
+```sh
+NODE_PATH=/path/to/node_modules CHROMIUM=/path/to/chromium node tests/web-e2e/connection-feedback.mjs
+```
+
+This optional check serves the production page and assets from an ephemeral loopback
+server and blocks requests to other origins. In Chinese and English, it exercises
+invalid codes and addresses by keyboard and click, checks field focus, error
+association and the error below Connect, and follows the visible error-navigation
+control to scroll through the message. It verifies that unrelated edits retain an
+error and that editing the relevant field clears it. The error's visual bounds,
+not just DOM order, must follow the button. Safe boundaries use computed panel
+scroll-padding and geometry scale; a negative control deliberately moves the
+focused field into the unsafe strip exposed by zoom and confirms rejection.
+
+The same check sends real HTTP 401 responses to the production SRP client, verifies
+focus on return and preservation of a user's existing settings focus, and retires a
+pending request before a replacement attempt. For that race, the fixture prevents
+one old fetch from being aborted so its real HTTP response is delivered after the
+replacement starts. Only the RTC media transport is
+stubbed; pairing and receiver interoperability are not tested. Safe areas are
+simulated by substituting CSS `env()` values; zoom uses CSS `zoom` or a smaller CSS
+viewport. Desktop Chromium does not establish behavior with a physical cutout, an
+on-screen keyboard, an actual screen reader, iPhone, Android phone or car browser.
+
+## AirPlay consent layout and focus
+
+```sh
+NODE_PATH=/path/to/node_modules CHROMIUM=/path/to/chromium node tests/web-e2e/airplay-trust-layout.mjs
+```
+
+This check serves the production page and its assets from an ephemeral loopback
+server and blocks requests to other origins. It drives the production consent
+component with synthetic prompts. It checks asymmetric safe-area margins, the
+full 80-character sender name in the DOM and Chromium accessibility tree,
+keyboard scrolling, action visibility at short viewport sizes, visible focus
+restoration after expiry or approval, preservation of a user-scrolled position,
+and that the hidden card is actually `display: none`. It also verifies that
+expiry does not approve and that an approval sends one decision. Lifecycle checks
+inject a controllable clock so a busy test machine cannot expire a prompt before
+the assertions; they do not measure real-time scheduling.
+
+Insets are simulated by replacing `env(safe-area-inset-*)` values in the test's
+served CSS; zoom is approximated by changing CSS viewport dimensions. The
+Chromium accessibility tree is not a screen reader test. These checks do not
+prove behavior with an actual display cutout, OS zoom, assistive technology,
+phone or vehicle. Consent remains time-limited; the test does not establish that
+a person can read every long name before expiry.
+
+## Player failure notice layout
+
+```sh
+NODE_PATH=/path/to/node_modules CHROMIUM=/path/to/chromium node tests/web-e2e/player-notice-layout.mjs
+```
+
+This optional check serves the production page and assets over loopback, blocks
+other origins, and drives a separate instance of the real playback controls with
+the notice callback extracted from the production app. The main app script is
+stubbed in this component fixture to avoid installing a second set of handlers
+on the same DOM. It uses synthetic asynchronous video, photo, and audio-controls failures. It verifies
+that a single notice starts at the page notice stack's top; simultaneous player,
+receiver and audio-control notices do not overlap and their messages and close
+buttons can be scrolled into view; AirPlay approval retains priority; dismissal
+and playback-item retirement leave independent notices intact. It uses Chinese
+and English, three viewport sizes, and simulated asymmetric horizontal safe areas.
+The fixture deliberately retains the independently signalled receiver error; it
+does not claim that receiver and browser faults can be correlated or deduplicated.
+
+This is a desktop Chromium DOM/CSS and component-lifecycle check. Error sources
+and consent timing are synthetic; the player is not actually decoding, the test
+does not pair an iPhone or run the Android receiver, and simulated safe-area values
+are not physical cutouts. It does not establish behavior in a car browser or with
+an actual screen reader.
+
 Run the complete production page against the synthetic RTP phone:
 
 ```sh
@@ -276,7 +351,8 @@ replay CPU cost does not establish vehicle CPU utilization or physical crackles.
 | `webrtc.mjs` | Production transport against a second real Chromium PeerConnection: reliable ordered channels, fragmentation, byte-exact record reconstruction, consumption credit, independent audio cancellation, touch/control, owner abort, malformed epochs and bounded signaling timeout. No synthetic RTCPeerConnection or media API is substituted. |
 | `run.mjs` | Complete production page with real SRP/authenticated DataChannels and a synthetic H.264 RTP source. Requires actual red/blue Canvas pixels, source-generation replacement/ready barriers with retained control, Worker stream/chunk and main-thread presentation paths, video-only failure, privacy, touch/viewport, diagnostics, reconnect, takeover and nested offline Service Worker/cache checks. The video DataChannel is metadata-only; live reception uses the production native RTP path. No Android JNI/iPhone/hardware/physical-output claim. |
 | `phone-run.mjs` | Compiled JVM shared compatibility API: removed local-page routes, Host/cache rules, H.264 framing, authenticated control/touch, source-owner epochs, `/bye` and privacy. Directly requests legacy records and verifies the production page rejects this server's missing native RTC. It does not test production playback or Android native WebRTC. |
-| `receiver-ui.mjs` | Production presentation functions with real Chromium DOM, CSS and CSP, driven by structured receiver/decoder events. Covers Chinese/English at 320/800 pixels, all three AirPlay consent actions, sender/type/effect copy, notification fit/readability, pending borrow, producer/epoch replacement, no success text, permission/failure revisions, closable notices, diagnostics and monitor controls. This component harness does not pair, decode media or establish DataChannel delivery. |
+| `receiver-ui.mjs` | Production presentation functions with real Chromium DOM, CSS and CSP, driven by structured receiver/decoder events. Covers Chinese/English at 320/800 pixels, including 320×240 dual-receiver waiting status, all three AirPlay consent actions, sender/type/effect copy, notification fit/readability, pending borrow, producer/epoch replacement, no success text, permission/failure revisions, closable notices, diagnostics and monitor controls. This component harness does not pair, decode media or subtitles, or establish DataChannel delivery. |
+| `accessibility-css.mjs` | Checks notification button height on a short viewport, reduced-motion buffering styles and reduced-transparency fallback when Chromium supports that media query. It does not establish vehicle or screen-reader behavior. |
 | `airplay-video.mjs` | Production AVPlayer adapter and Video.js controls under the production CSP: changing Canvas pictures, pause/seek/rate, seek button, double-click isolation, narrow layout, upstream English/Chinese HLS subtitles at EOF, simultaneous subtitle selection/seek, stop signaling and disposal. Needs an MP4 fixture; HLS optional. |
 | `avplayer-url.mjs` | Generates original MP4/HLS fixtures with FFmpeg and exercises the production AVPlayer adapter: real Canvas pixels, pause/resume, seek, ended/replay, no-ENDLIST live classification/refresh/resume, explicit SDR preference and all-HDR rejection, proxy-only nested URL/redirect guards, HTTP failure, cancellation and worker/context cleanup. Uses no SharedArrayBuffer, rejects video-element creation and external runtime dependencies. |
 | `airplay-photo.mjs` | Actual page CSP, authenticated synthetic EXIF JPEG, native decode/contain fit, ownership, resource reuse and cleanup. |

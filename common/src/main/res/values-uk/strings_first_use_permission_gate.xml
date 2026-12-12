@@ -1,0 +1,6 @@
+<resources>
+    <string name="first_use_permission_busy">Інший запит дозволу вже виконується. Спробуйте пізніше.</string>
+    <string name="first_use_permission_not_granted">Дозвіл не надано.</string>
+    <string name="first_use_permission_canceled">Запит дозволу скасовано.</string>
+    <string name="first_use_permission_launch_failed">Не вдалося відкрити запит на дозвіл. Спробуйте ще раз.</string>
+</resources>

@@ -7,12 +7,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class WirelessPermissionsTest {
-    @Test fun hotspotModesRequestLocalNetworkOnlyOnAndroid17() {
+    @Test fun hotspotModesReturnWirelessPermissionsWithoutDuplicatingLocalNetwork() {
         assertEquals(
             listOf(
                 Manifest.permission.BLUETOOTH_CONNECT,
                 Manifest.permission.NEARBY_WIFI_DEVICES,
-                Manifest.permission.ACCESS_LOCAL_NETWORK,
             ),
             WirelessPermissions.required(WirelessHotspotMode.MANUAL, 37),
         )
@@ -33,15 +32,57 @@ class WirelessPermissionsTest {
         )
     }
 
-    @Test fun existingWifiRequestsLocalNetworkOnlyOnAndroid17() {
+    @Test fun existingWifiReturnsWirelessPermissionsWithoutDuplicatingLocalNetwork() {
         assertEquals(
             listOf(
                 Manifest.permission.BLUETOOTH_CONNECT,
-                Manifest.permission.ACCESS_LOCAL_NETWORK,
             ),
             WirelessPermissions.required(WirelessHotspotMode.EXISTING_WIFI, 37),
         )
         assertEquals(emptyList<String>(), WirelessPermissions.required(WirelessHotspotMode.EXISTING_WIFI, 29))
+    }
+
+    @Test fun localNetworkIsComposedOnceOnlyWhenThePlatformActuallyEnforcesIt() {
+        for (mode in listOf(WirelessHotspotMode.MANUAL, WirelessHotspotMode.EXISTING_WIFI)) for (phoneBrowser in listOf(false, true)) {
+            fun required(sdk: Int, target: Int, defined: Boolean): List<String> =
+                LocalNetworkPermission.requiredForConnection(sdk, target) { defined } + WirelessPermissions.required(mode, sdk, phoneBrowser)
+            assertEquals(1, required(37, 37, true).count { it == Manifest.permission.ACCESS_LOCAL_NETWORK })
+            assertEquals(0, required(37, 37, false).count { it == Manifest.permission.ACCESS_LOCAL_NETWORK })
+            assertEquals(0, required(37, 36, true).count { it == Manifest.permission.ACCESS_LOCAL_NETWORK })
+            assertEquals(0, required(36, 37, true).count { it == Manifest.permission.ACCESS_LOCAL_NETWORK })
+            assertEquals(0, required(29, 37, true).count { it == Manifest.permission.ACCESS_LOCAL_NETWORK })
+        }
+    }
+
+    @Test fun phoneManualAndExistingWifiDoNotRequestNearbyWifiOnAndroid13Plus() {
+        for (sdk in listOf(33, 37)) for (mode in listOf(WirelessHotspotMode.MANUAL, WirelessHotspotMode.EXISTING_WIFI)) {
+            val permissions = WirelessPermissions.required(mode, sdk, phoneBrowser = true)
+            assertEquals(false, Manifest.permission.NEARBY_WIFI_DEVICES in permissions)
+            assertEquals(true, Manifest.permission.BLUETOOTH_CONNECT in permissions)
+            // Local network is composed by LocalNetworkPermission only where it applies.
+            assertEquals(false, Manifest.permission.ACCESS_LOCAL_NETWORK in permissions)
+        }
+    }
+
+    @Test fun realLocalOnlyAndWifiDirectKeepNearbyWifiOnAndroid13Plus() {
+        for (sdk in listOf(33, 37)) for (mode in listOf(WirelessHotspotMode.LOCAL_ONLY_HOTSPOT, WirelessHotspotMode.WIFI_P2P)) {
+            for (phoneBrowser in listOf(false, true)) {
+                val permissions = WirelessPermissions.required(mode, sdk, phoneBrowser)
+                assertEquals(true, Manifest.permission.NEARBY_WIFI_DEVICES in permissions)
+                assertEquals(true, Manifest.permission.BLUETOOTH_CONNECT in permissions)
+                assertEquals(false, Manifest.permission.ACCESS_LOCAL_NETWORK in permissions)
+            }
+        }
+    }
+
+    @Test fun earlierAndroidAndNativeManualKeepTheirExistingRequirements() {
+        for (sdk in listOf(29, 31, 32)) for (mode in WirelessHotspotMode.entries) {
+            assertEquals(WirelessPermissions.required(mode, sdk), WirelessPermissions.required(mode, sdk, phoneBrowser = true))
+        }
+        for (sdk in listOf(33, 37)) {
+            assertEquals(true, Manifest.permission.NEARBY_WIFI_DEVICES in
+                WirelessPermissions.required(WirelessHotspotMode.MANUAL, sdk, phoneBrowser = false))
+        }
     }
 
     @Test fun aRefusalNamesOnlyTheAccessThatIsMissing() {

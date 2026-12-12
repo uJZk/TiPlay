@@ -245,4 +245,66 @@ class DiagnosticRedactorTest {
         for (line in lines) assertEquals(line, line, DiagnosticRedactor.redact(line))
         assertNull(DiagnosticRedactor.redact("airplay rx POST /pair-verify body=secret"))
     }
+
+    @Test fun standardMetadataRedactsPrivatePathsButKeepsOrdinaryTechnicalText() {
+        for (line in listOf(
+            "receiver protocol stage=FAILED error=open /storage/emulated/0/Movies/Alice Private/video.mp4",
+            "receiver protocol stage=FAILED error=load /airplay-resource/AlicePrivate/video.m3u8",
+            """receiver protocol stage=FAILED error=open C:\Users\Alice Private\video.mp4""",
+        )) {
+            val safe = requireNotNull(DiagnosticRedactor.redact(line))
+            assertTrue(safe, safe.contains("[path]"))
+            assertFalse(safe, safe.contains("Alice"))
+            assertFalse(safe, safe.contains("Private"))
+        }
+        val benign = "codec=H.264/HEVC at=12:34:56 id=42 airplay /info"
+        assertEquals(benign, DiagnosticRedactor.redact(benign))
+    }
+
+
+    @Test(timeout = 5_000) fun standardRedactionHandlesLongSyntheticMultiSegmentPaths() {
+        val input = "receiver protocol stage=FAILED error=open /" + "a/".repeat(20_000) + "x"
+        assertEquals("receiver protocol stage=FAILED error=open [path]", DiagnosticRedactor.redact(input))
+        val unclosed = "receiver protocol stage=FAILED error=open \"/folder name/" + "a/".repeat(20_000) + "x"
+        assertEquals("receiver protocol stage=FAILED error=open [path]", DiagnosticRedactor.redact(unclosed))
+    }
+
+
+    @Test(timeout = 5_000) fun standardRedactionHandlesLongIpv6LikeInputWithoutStackOverflow() {
+        val line = "connection failed " + "a:".repeat(5_000) + "z"
+        assertTrue(requireNotNull(DiagnosticRedactor.redact(line)).length <= 700)
+    }
+
+    @Test fun credentialPlaceholderMustBeACompleteValue() {
+        val keys = listOf("password", "token", "sessionID", "pairing-code", "c", "s")
+        val unsafeSuffixes = listOf("private", "-private", "/private", "\"private", "'private",
+            "=private", ".private", ",private", ";private", ")private", "]private")
+        for (key in keys) {
+            assertEquals("stage=FAILED [credential]", DiagnosticRedactor.redact("stage=FAILED $key=[redacted]"))
+            assertEquals("stage=FAILED [credential] next=1", DiagnosticRedactor.redact("stage=FAILED $key=[redacted] next=1"))
+            for (suffix in unsafeSuffixes) {
+                assertNull("A raw credential suffix must reject the entire line: $key / $suffix",
+                    DiagnosticRedactor.redact("stage=FAILED $key=[redacted]$suffix"))
+            }
+        }
+        assertEquals("stage=FAILED [credential], next=1", DiagnosticRedactor.redact("stage=FAILED token=[redacted], next=1"))
+        assertEquals("receiver c=17 stage=FAILED", DiagnosticRedactor.redact("receiver c=17 stage=FAILED"))
+    }
+
+    @Test fun standardLogNeverExportsAdjacentPlaceholderSuffix() {
+        val directory = Files.createTempDirectory("diagnostic-placeholder-boundary").toFile()
+        try {
+            val file = directory.resolve("diplay.log")
+            SessionLogFile(file).use { log ->
+                log.append("receiver stage=FAILURE token=[redacted]private-token")
+                log.append("receiver stage=FAILURE sessionID=[redacted]/private-session")
+                log.append("receiver stage=FAILURE token=[redacted] next=1")
+            }
+            val saved = file.readText()
+            assertFalse(saved.contains("private-token"))
+            assertFalse(saved.contains("private-session"))
+            assertTrue(saved.contains("receiver stage=FAILURE [credential] next=1"))
+        } finally { directory.deleteRecursively() }
+    }
+
 }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_hotspot_method_selected">方式を選択しました。</string>
+    <string name="settings_hotspot_method_failed">方式の変更を完了できませんでした。選択内容を確認して再試行してください。</string>
+</resources>

@@ -4,7 +4,7 @@
     <string name="settings_car_bluetooth_none">未選擇</string>
     <string name="settings_car_bluetooth_clear">清除選擇</string>
     <string name="settings_car_bluetooth_pair_first">請先在車機藍牙中新增這部手機，在 Android 確認配對後返回選擇已配對車機。</string>
-    <string name="settings_car_bluetooth_not_selected">請選擇車機藍牙以使用車載音訊。</string>
+    <string name="settings_car_bluetooth_not_selected">請選擇車機藍牙，以使用通話和 Siri。</string>
     <string name="settings_car_bluetooth_disconnected">所選車機藍牙未連線，無法確認是否在附近。</string>
     <string name="settings_car_bluetooth_manual">所選車機藍牙未連線，目前無法自動連線；請在車機端或 Android 藍牙設定中連線。</string>
     <string name="settings_car_bluetooth_connect_failed">自動連線車機藍牙失敗，請檢查藍牙設定。</string>
@@ -13,4 +13,5 @@
     <string name="settings_car_bluetooth_enable">請先開啟藍牙以選擇車機。</string>
     <string name="settings_car_bluetooth_route_unknown">車機藍牙已連線，但 Android 無法確認所選車機的麥克風路由。</string>
     <string name="settings_car_bluetooth_open_settings">開啟藍牙設定</string>
+    <string name="settings_car_bluetooth_access_unavailable">無法存取藍牙。請檢查權限與藍牙設定。</string>
 </resources>

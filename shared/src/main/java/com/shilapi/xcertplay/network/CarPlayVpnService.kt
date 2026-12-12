@@ -20,6 +20,7 @@ import com.shilapi.xcertplay.airplay.PairingStore
 import com.shilapi.xcertplay.mfi.MfiAuthenticator
 import com.shilapi.xcertplay.transport.NcmUsbBridge
 import java.io.IOException
+import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.NetworkInterface
@@ -419,7 +420,12 @@ class CarPlayVpnService : VpnService() {
             while (active.get()) {
                 val socket: Socket = server.accept()
                 val acceptedAtNanos = System.nanoTime()
-                Log.i(TAG, "airplay connection accepted from ${socket.remoteSocketAddress}")
+                val family = when (socket.inetAddress) {
+                    is Inet4Address -> "IPv4"
+                    is Inet6Address -> "IPv6"
+                    else -> "unknown"
+                }
+                Log.i(TAG, "airplay connection accepted family=$family")
                 socket.tcpNoDelay = true
                 socket.keepAlive = true
                 socket.setSoLinger(true, 0)

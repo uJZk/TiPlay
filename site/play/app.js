@@ -37,19 +37,20 @@ import { createBrowserDiagnosticLog } from './browser-diagnostic-log.js';
 const STRINGS = {
   en: {
     heading: 'Connect to TiPlay',
-    intro: 'Connect this screen and your Android device to the same network. Enter the code shown in TiPlay to display CarPlay.',
+    intro: 'Connect this screen and your Android device to the same network. Enter the code shown in TiPlay to connect.',
     codeLabel: 'Pairing code',
+    viewError: 'View error',
     hostLabel: 'Android device address',
     hostHelp: 'Use the address shown in TiPlay, including the port. Leave blank to use 169.254.111.111:8080.',
-    resume: 'Return to CarPlay',
+    resume: 'Return to screen',
     resizeHelp: 'The picture follows this window and reconnects automatically when needed.',
     connect: 'Connect',
     disconnect: 'Disconnect',
-    settings: 'Setting',
+    settings: 'Settings',
     diagnostics: 'Diagnostics',
     diagnosticsHelp: 'Connection details for troubleshooting. These do not change playback or enable Android Debug mode.',
     retryNetwork: 'Cannot reach Android. Check its address and allow local-network access. Retrying in {0} s…',
-    retryUpdate: 'Update TiPlay on Android and reload this page. Retrying in {0} s…',
+    retryUpdate: 'Cannot communicate with TiPlay. Check the address, update TiPlay on Android and reload this page. Retrying in {0} s…',
     retryAndroid: 'Android is not ready. Open TiPlay on the phone. Retrying in {0} s…',
     retryPairing: 'Pairing could not be verified. Check the current code in TiPlay. Retrying in {0} s…',
     retryConnection: 'Cannot connect. Keep both devices on the same network. Retrying in {0} s…',
@@ -65,7 +66,7 @@ const STRINGS = {
     unreachable: 'The Android device does not answer. Retrying in {0} s…',
     lost: 'Connection lost. Retrying in {0} s…',
     throttled: 'Too many wrong pairing codes. Retrying in {0} s…',
-    waitingPhone: 'Connected to Android. Waiting for iOS…',
+    waitingPhone: 'Connected to Android. Waiting for iPhone…',
     phoneConnecting: 'CarPlay is connecting…',
     waitingVideo: 'Waiting for the AirPlay picture…',
     preparingPhoto: 'Preparing photo…',
@@ -76,32 +77,42 @@ const STRINGS = {
     carPlayFailed: 'CarPlay connection failed.',
     carPlayRecovering: 'CarPlay is reconnecting…',
     carPlayStopping: 'CarPlay is disconnecting…',
-    carPlayBlocked: 'CarPlay is waiting for setup or permission.',
+    carPlayBlocked: 'Check CarPlay connection settings and permissions in TiPlay on Android.',
     carPlaySuspended: 'CarPlay is waiting for AirPlay to finish.',
+    airPlayReady: 'Ready for AirPlay. Start AirPlay on your iPhone.',
+    airPlayReadyCompact: 'AirPlay is ready.',
+    airPlayStarting: 'Starting AirPlay…',
+    airPlayDiscoveryUnavailable: 'AirPlay isn’t discoverable on the network. Check the Android device’s network.',
+    airPlayStopped: 'AirPlay is not running. Check TiPlay on the Android device.',
+    airPlayUnavailable: 'AirPlay is unavailable. Check TiPlay on the Android device.',
+    receiversDisabled: 'Turn on CarPlay or AirPlay in TiPlay on the Android device.',
     airPlayPermission: 'Allow local-network access for TiPlay on the Android device.',
+    airPlayAudioUnavailable: 'AirPlay audio is unavailable.',
     airPlayFailed: 'AirPlay could not continue.',
     airPlayFailureHelp: 'AirPlay stopped unexpectedly. Check that AirPlay is enabled in TiPlay on Android, then try casting again from your iPhone.',
     pictureUnavailable: 'Picture unavailable.',
     badCode: 'The pairing code is wrong. Check it in TiPlay on the Android device.',
     replaced: 'Another browser took over the display. Connect again to take it back.',
     protocol: 'TiPlay on the Android device does not match this page. Update the app.',
+    unsupportedMessageSize: 'This connection cannot support the required data size. Update TiPlay or try another browser.',
     unsupportedTransport: 'This browser cannot connect to TiPlay. Use a current browser with WebRTC support.',
     directConnectionUnavailable: 'The browser could not open a local connection. Allow local-network access and check that both devices use the same network.',
     unsupported: 'This browser cannot decode {0}.',
-    unsupportedHevc: 'This browser cannot decode this HEVC stream. Reconnect to report decoder support again.',
+    unsupportedHevc: 'This browser can’t show this HEVC picture. Reconnect to try again.',
     unsupportedHdr: 'AirPlay mirroring requires SDR video; this source sends HDR.',
-    rtcVideoCodecFailed: 'The video format exceeds the receive capabilities negotiated for this connection. Reconnect, or check Diagnostics for details.',
+    rtcVideoCodecFailed: 'This connection can’t show this video format. Reconnect or check Diagnostics.',
     noVideo: 'This browser cannot show the live picture ({0}). Open this page over HTTPS in a browser that supports live video.',
     invalidCode: 'Enter the 4-digit pairing code.',
     invalidHost: 'Enter an IPv4 address with port, for example 169.254.111.111:8080.',
   },
   zh: {
     heading: '连接 TiPlay',
-    intro: '让这块屏幕与安卓端连接同一网络，输入 TiPlay 显示的配对码，即可显示 CarPlay。',
+    intro: '让这块屏幕与安卓端连接同一网络，输入 TiPlay 显示的配对码即可连接。',
     codeLabel: '配对码',
+    viewError: '查看提示',
     hostLabel: '安卓端地址',
     hostHelp: '填写 TiPlay 显示的地址，包含端口；留空使用 169.254.111.111:8080。',
-    resume: '返回 CarPlay',
+    resume: '返回画面',
     resizeHelp: '画面随窗口调整，必要时自动重新连接。',
     connect: '连接',
     disconnect: '断开',
@@ -109,7 +120,7 @@ const STRINGS = {
     diagnostics: '诊断',
     diagnosticsHelp: '排查问题时查看连接详情。此处不会改变播放或开启安卓端 Debug 模式。',
     retryNetwork: '无法访问安卓端，请检查地址并允许本地网络访问。{0} 秒后重试…',
-    retryUpdate: '请更新安卓端 TiPlay 并重新加载本页。{0} 秒后重试…',
+    retryUpdate: '无法与安卓端 TiPlay 通信。请检查地址、更新应用并重新加载本页。{0} 秒后重试…',
     retryAndroid: '安卓端尚未就绪，请在手机上打开 TiPlay。{0} 秒后重试…',
     retryPairing: '配对验证未通过，请检查 TiPlay 当前显示的配对码。{0} 秒后重试…',
     retryConnection: '暂时无法连接，请确认两台设备连接同一网络。{0} 秒后重试…',
@@ -125,7 +136,7 @@ const STRINGS = {
     unreachable: '安卓端没有响应，{0} 秒后重试…',
     lost: '连接中断，{0} 秒后重试…',
     throttled: '配对码错误次数过多，{0} 秒后重试…',
-    waitingPhone: '已连接安卓端，等待 iOS…',
+    waitingPhone: '已连接安卓端，正在等待 iPhone…',
     phoneConnecting: 'CarPlay 正在连接…',
     waitingVideo: '正在等待 AirPlay 画面…',
     preparingPhoto: '正在准备照片…',
@@ -136,21 +147,30 @@ const STRINGS = {
     carPlayFailed: 'CarPlay 连接失败。',
     carPlayRecovering: 'CarPlay 正在重新连接…',
     carPlayStopping: 'CarPlay 正在断开连接…',
-    carPlayBlocked: 'CarPlay 等待设置或授权。',
-    carPlaySuspended: 'CarPlay 等待投屏结束。',
+    carPlayBlocked: '请在安卓端 TiPlay 检查 CarPlay 连接设置和权限。',
+    carPlaySuspended: 'CarPlay 正在等待 AirPlay 结束。',
+    airPlayReady: 'AirPlay 已就绪。请在 iPhone 上开始投屏。',
+    airPlayReadyCompact: 'AirPlay 已就绪。',
+    airPlayStarting: '正在启动 AirPlay…',
+    airPlayDiscoveryUnavailable: 'AirPlay 暂时无法通过网络被发现。请检查安卓设备的网络。',
+    airPlayStopped: 'AirPlay 未运行。请检查安卓端 TiPlay。',
+    airPlayUnavailable: 'AirPlay 不可用。请检查安卓端 TiPlay。',
+    receiversDisabled: '请在安卓端 TiPlay 中开启 CarPlay 或 AirPlay。',
     airPlayPermission: '请在安卓端授予 TiPlay 本地网络访问权限。',
+    airPlayAudioUnavailable: 'AirPlay 音频不可用。',
     airPlayFailed: 'AirPlay 暂时无法继续。',
     airPlayFailureHelp: 'AirPlay 意外中断。请确认安卓端 TiPlay 已开启 AirPlay，然后从 iPhone 重新投屏。',
     pictureUnavailable: '画面暂不可用。',
     badCode: '配对码不正确，请在安卓端上的 TiPlay 中核对。',
     replaced: '另一个浏览器接管了画面。再次连接即可收回。',
     protocol: '安卓端上的 TiPlay 与本页不匹配，请更新应用。',
+    unsupportedMessageSize: '此连接不支持所需的数据大小。请更新 TiPlay 或尝试其他浏览器。',
     unsupportedTransport: '此浏览器无法连接 TiPlay，请使用支持 WebRTC 的新版浏览器。',
     directConnectionUnavailable: '浏览器无法建立本地连接。请允许访问本地网络，并检查两台设备是否连接同一网络。',
     unsupported: '此浏览器无法解码 {0}。',
-    unsupportedHevc: '此浏览器无法解码此 HEVC 视频流，请重新连接以再次汇报解码能力。',
+    unsupportedHevc: '此浏览器无法显示 HEVC 画面。请重新连接后再试。',
     unsupportedHdr: 'AirPlay 镜像需要 SDR 视频，当前来源发送的是 HDR。',
-    rtcVideoCodecFailed: '视频格式超出本次连接协商的接收能力。请重新连接，或在“诊断”中查看详情。',
+    rtcVideoCodecFailed: '此连接无法显示当前视频格式。请重新连接，或在“诊断”中查看详情。',
     noVideo: '此浏览器无法显示实时画面（{0}）。请使用支持实时视频的新版浏览器通过 HTTPS 打开本页。',
     invalidCode: '请输入 4 位配对码。',
     invalidHost: '请输入带端口的 IPv4 地址，例如 169.254.111.111:8080。',
@@ -162,6 +182,10 @@ const CODEC_NAMES = { avc1: 'H.264', avc3: 'H.264', hvc1: 'HEVC', hev1: 'HEVC', 
 const LINK_KEY = 'tiplay.link', STATS_KEY = 'tiplay.stats';
 const $ = id => document.getElementById(id);
 const browserNotice = createBrowserNotice($('browser-notice'), lang);
+const audioNotice = createBrowserNotice($('audio-notice'), lang);
+const receiverNotice = createBrowserNotice($('receiver-notice'), lang);
+const playerNotice = createBrowserNotice($('player-notice'), lang);
+const playerControlsNotice = createBrowserNotice($('player-controls-notice'), lang);
 const diagnosticLog = createBrowserDiagnosticLog({ language: lang });
 const receiverNotices = createReceiverNoticeTracker();
 const stage = $('stage'), touch = $('touch');
@@ -267,7 +291,7 @@ mediaTiming = timingFor('carplay');
 // Resume playback on ordinary page gestures when autoplay is restricted.
 document.addEventListener('pointerdown', () => browserAudio.gesture(), { capture: true, passive: true });
 document.addEventListener('keydown', () => browserAudio.gesture(), { capture: true });
-const airplayControls = createAirPlayControls($('stage'), event => outbox?.push(event), lang, { fetchPhone: phoneFetch, credentials: () => ({ code: resourceToken, session }), host: () => link.host });
+const airplayControls = createAirPlayControls($('stage'), event => outbox?.push(event), lang, { fetchPhone: phoneFetch, credentials: () => ({ code: resourceToken, session }), host: () => link.host, onFailure: (slot, result) => { const notice = slot === 'visual' ? playerNotice : playerControlsNotice; if (!result) notice.reset(); else { notice.update(result); notice.setVisible(result.visible); } } });
 const airplayTrust = createAirPlayTrustNotification($('airplay-trust'), event => outbox?.push(event), lang);
 browserAudio.start();
 let movePending = false, moveGeneration = 0, fitRequestedAt = 0, resumeOnShow = false;
@@ -479,7 +503,7 @@ function start() {
   status = null;
   config = null;
   unsupported = null;
-  airplayControls.update(null);
+  airplayControls.update(null, { sessionEnded: true });
   airplayTrust.clear();
   live = false;
   lastViewport = '';
@@ -493,13 +517,52 @@ function start() {
   connectVideo();
 }
 
+function panelViewMetrics() {
+  const panel = $('panel');
+  const panelHeight = panel.getBoundingClientRect().height;
+  const viewHeight = Math.min(panelHeight, window.visualViewport?.height ?? window.innerHeight);
+  const style = getComputedStyle(panel), scale = panel.clientHeight ? panelHeight / panel.clientHeight : 1;
+  const safeTop = (parseFloat(style.scrollPaddingTop) || 0) * scale;
+  const safeBottom = (parseFloat(style.scrollPaddingBottom) || 0) * scale;
+  const viewTop = window.visualViewport?.offsetTop ?? 0;
+  return { panel, scale, top: viewTop + safeTop, bottom: viewTop + viewHeight - safeBottom };
+}
+
+function keepInSafeView(element, metrics = panelViewMetrics()) {
+  const rect = element.getBoundingClientRect(), { panel, scale, top, bottom } = metrics;
+  if (!(scale > 0) || !(bottom > top)) return;
+  const fits = rect.height <= bottom - top;
+  const delta = rect.top < top ? rect.top - top :
+    fits && rect.bottom > bottom ? rect.bottom - bottom :
+      !fits && rect.top >= bottom ? rect.top - top : 0;
+  if (delta) panel.scrollBy({ top: delta / scale, behavior: 'auto' });
+}
+
+function focusProblemField(id) {
+  const field = $(id), group = field.parentElement;
+  field.focus({ preventScroll: true });
+  const metrics = panelViewMetrics();
+  // On very short screens the field itself takes priority; the jump remains
+  // next in keyboard order and can be reached by scrolling.
+  (group.getBoundingClientRect().height <= Math.max(0, metrics.bottom - metrics.top) ? group : field)
+    .scrollIntoView({ block: 'center', inline: 'nearest' });
+  // A zoomed document can leave the scroll container partly outside the visual
+  // viewport even after scrollIntoView. Keep the input clear of the safe area.
+  keepInSafeView(field, metrics);
+}
+
 function stop(key = null, ...args) {
+  // If pairing failed while the playback surface owned the page, return keyboard
+  // focus to the field. Do not steal focus from someone already in settings.
+  const focusCode = key === 'badCode' && $('panel').hidden && document.hasFocus();
   cancelViewport();
   faultDiagnostics.reset();
   notice = key ? { key, args } : null;
   active = false;
   browserAudio.stop();
-  airplayControls.update(null);
+  audioNotice.reset();
+  receiverNotice.reset();
+  airplayControls.update(null, { sessionEnded: true });
   airplayTrust.clear();
   phase = 'ready';
   streamId++;
@@ -522,6 +585,9 @@ function stop(key = null, ...args) {
   $('panel').hidden = false;
   stage.hidden = true;
   render();
+  if (focusCode) {
+    focusProblemField('code');
+  }
 }
 
 function sendBye() {
@@ -587,7 +653,8 @@ async function connectVideo() {
     clearTimeout(timer);
     if (id !== streamId || abort.signal.aborted) { media.close(); return; }
     opened = true;
-    resetReceiverPresentation();
+    // The authenticated browser session can survive a temporary RTC reconnect.
+    // Retain dismissed receiver notices and their attribution across that reconnect.
     lastError = null;
     resourceToken = media.resourceToken();
     const sample = media.clockSample();
@@ -626,7 +693,7 @@ async function connectVideo() {
     if (error.status === 401) stop('badCode');
     else if (error.status === 409) stop('replaced');
     else if (error.reason === 'webrtc-unavailable') stop('unsupportedTransport');
-    else if (error.reason === 'unsupported-message-size') stop('protocol');
+    else if (error.reason === 'unsupported-message-size') stop('unsupportedMessageSize');
     else {
       lastError = error;
       reportDiagnostics();
@@ -705,11 +772,22 @@ function applyStatus(next) {
 function updateReceiverNotice() {
   const next = receiverNotices.observe(status, config);
   receiverFailure = next.failure;
-  if (next.resetId) browserNotice.reset(next.resetId);
-  if (next.noticeId) browserNotice.update({ id: next.noticeId, text: t('airPlayFailureHelp') });
+  if (next.resetId) {
+    // A previous attempt may have reported both a sound-only and a full playback fault.
+    audioNotice.reset();
+    receiverNotice.reset(next.resetId.replace(/:audio$/, ''));
+  }
+  if (next.failure && status?.receivers?.airplay?.state === 'playback-failed') audioNotice.reset();
+  if (next.noticeId) {
+    const audio = status?.receivers?.airplay?.state === 'audio-failed';
+    (audio ? audioNotice : receiverNotice).update({ id: next.noticeId,
+      text: t(audio ? 'airPlayAudioUnavailable' : 'airPlayFailureHelp') });
+  }
 }
 
 function resetReceiverPresentation() {
+  audioNotice.reset();
+  receiverNotice.reset();
   receiverNotices.reset();
   receiverFailure = false;
 }
@@ -827,7 +905,16 @@ function render() {
   if (videoNoticeId) problem = { id: videoNoticeId, text: t(currentVideoError === 'hdr' ? 'unsupportedHdr' : 'rtcVideoCodecFailed') };
   browserNotice.update(problem);
   $('message').textContent = inlineNotice ? t(notice.key, ...notice.args) : '';
-  $('status').textContent = text;
+  const codeInvalid = inlineNotice && ['badCode', 'invalidCode'].includes(notice.key);
+  const hostInvalid = inlineNotice && notice.key === 'invalidHost';
+  $('code').setAttribute('aria-invalid', String(codeInvalid));
+  if (codeInvalid) $('code').setAttribute('aria-describedby', 'message');
+  else $('code').removeAttribute('aria-describedby');
+  $('host').setAttribute('aria-invalid', String(hostInvalid));
+  $('host').setAttribute('aria-describedby', hostInvalid ? 'host-help message' : 'host-help');
+  $('code-error-link').hidden = !codeInvalid;
+  $('host-error-link').hidden = !hostInvalid;
+  if ($('status').textContent !== text) $('status').textContent = text;
   $('status').hidden = !text || Boolean($('message').textContent);
   airplayControls.setCarPlayRunning?.(carPlayRunning(status, config));
   const videoReady = videoReadyFor(status, config, live);
@@ -878,8 +965,9 @@ function statusText() {
   const playback = status?.airplay;
   const receiver = status?.receivers?.carplay;
   const source = videoSourceFor(status, config);
-  if (receiverFailure) return t('airPlayFailed');
-  if (status?.receivers?.airplay?.state === 'permission' && (receiver?.state === 'suspended' || source === 'airplay')) return t('airPlayPermission');
+  // Audio has a separate top notice; keep picture and CarPlay status independent.
+  if (receiverFailure && status?.receivers?.airplay?.state !== 'audio-failed') return t('airPlayFailed');
+  if (status?.receivers?.airplay?.state === 'permission' && (receiver?.state === 'suspended' || receiver?.state === 'disabled' || source === 'airplay')) return t('airPlayPermission');
   if (playback?.kind === 'audio' && source !== 'carplay') return '';
   if (playback?.kind !== 'audio' && playback?.resource && playback.outputAllowed !== false && playback.videoShown !== false) {
     return '';
@@ -893,20 +981,51 @@ function statusText() {
   if (videoProblemFor(status, config, unsupported || videoError)) return t('pictureUnavailable');
   if (videoReadyFor(status, config, live)) return '';
   if (source === 'carplay' && (playback?.videoShown === false || playback?.kind === 'audio')) return t('waitingFrame');
+  // A late receiver state must not hide an explicitly restored CarPlay source.
+  if (status?.videoSource === 'carplay' && receiver?.state === 'connected' && !playback &&
+      ['photo', 'mirror'].includes(status?.receivers?.airplay?.state)) return t('waitingFrame');
   if (status?.receivers?.airplay?.state === 'photo') return t('preparingPhoto');
   if (['video', 'loading'].includes(status?.receivers?.airplay?.state)) return '';
   if (status?.receivers?.airplay?.state === 'mirror') return t('waitingVideo');
   if (receiver?.state === 'suspended' && source !== 'airplay') return t('carPlaySuspended');
   if (source === 'airplay') return t('waitingVideo');
   if (source === 'carplay') return t('waitingFrame');
-  const key = {
+  if (receiver?.state === 'disabled') {
+    // Receiver state can arrive before the audio playback snapshot.
+    if (status?.receivers?.airplay?.state === 'audio' && !playback) return t('airPlayStarting');
+    // A cast can end between the receiver and playback snapshot reads.
+    if (['playing', 'paused'].includes(status?.receivers?.airplay?.state) && !playback) return t('waitingSource');
+    const airplayStates = {
+      listening: 'airPlayReady', starting: 'airPlayStarting', 'no-network': 'airPlayDiscoveryUnavailable',
+      stopped: 'airPlayStopped', failed: 'airPlayUnavailable', 'discovery-failed': 'airPlayUnavailable',
+      'audio-failed': 'airPlayAudioUnavailable', 'playback-failed': 'airPlayUnavailable', disabled: 'receiversDisabled',
+    };
+    const airplayState = status?.receivers?.airplay?.state;
+    const airplayKey = typeof airplayState === 'string' && Object.hasOwn(airplayStates, airplayState) ? airplayStates[airplayState] : null;
+    if (airplayKey) return t(airplayKey);
+  }
+  const carplayStates = {
     ready: 'waitingPhone', waiting: 'waitingPhone', searching: 'waitingPhone',
     preparing: 'carPlayPreparing', connecting: 'phoneConnecting', connected: 'waitingFrame',
     disabled: 'carPlayDisabled', failed: 'carPlayFailed', recovering: 'carPlayRecovering', stopping: 'carPlayStopping',
     blocked: 'carPlayBlocked',
-  }[receiver?.state];
+  };
+  const key = typeof receiver?.state === 'string' && Object.hasOwn(carplayStates, receiver.state) ? carplayStates[receiver.state] : null;
+  // Show AirPlay separately while CarPlay is idle. Only an explicit empty
+  // source proves that an older snapshot is not hiding a current producer.
+  const primary = t(key ?? 'waitingSource');
+  if (status?.videoSource === null && !playback && ['ready', 'waiting', 'searching'].includes(receiver?.state)) {
+    const airplayStates = {
+      listening: 'airPlayReadyCompact', starting: 'airPlayStarting', 'no-network': 'airPlayDiscoveryUnavailable',
+      permission: 'airPlayPermission', stopped: 'airPlayStopped', failed: 'airPlayUnavailable',
+      'discovery-failed': 'airPlayUnavailable',
+    };
+    const airplayState = status?.receivers?.airplay?.state;
+    const airplayKey = typeof airplayState === 'string' && Object.hasOwn(airplayStates, airplayState) ? airplayStates[airplayState] : null;
+    if (airplayKey) return `${primary}\n${t(airplayKey)}`;
+  }
   // Older apps report only session availability, which cannot establish a receiver phase.
-  return t(key ?? 'waitingSource');
+  return primary;
 }
 
 function reportDiagnostics(kind = 'latest', nativeAudioFailure = null) {
@@ -1066,12 +1185,12 @@ $('link-form').addEventListener('submit', event => {
   const code = $('code').value.trim(), host = normalizeHost($('host').value.trim() || DEFAULT_HOST);
   if (!isCode(code)) {
     stop('invalidCode');
-    $('code').focus();
+    focusProblemField('code');
     return;
   }
   if (!host) {
     stop('invalidHost');
-    $('host').focus();
+    focusProblemField('host');
     return;
   }
   link = { host, code };
@@ -1080,6 +1199,26 @@ $('link-form').addEventListener('submit', event => {
   showLink();
   start();
 });
+for (const field of ['code', 'host']) $(field).addEventListener('input', () => {
+  if (!active && (notice?.key === 'badCode' ||
+    notice?.key === (field === 'code' ? 'invalidCode' : 'invalidHost'))) {
+    notice = null;
+    render();
+  }
+});
+for (const field of ['code', 'host']) {
+  const jump = $(`${field}-error-link`);
+  jump.addEventListener('focus', () => keepInSafeView(jump));
+  jump.addEventListener('click', () => {
+    if (!active && !jump.hidden) {
+      $('message').focus({ preventScroll: true });
+      $('message').scrollIntoView({ block: 'start', inline: 'nearest' });
+      // The panel can be partly outside a zoomed visual viewport. Keep the first
+      // line clear of the physical top inset after scrolling to the message.
+      keepInSafeView($('message'));
+    }
+  });
+}
 $('disconnect').addEventListener('click', () => {
   sendBye();
   stop('stopped');

@@ -3,7 +3,7 @@
     <string name="onboarding_help">權限檢查單</string>
     <string name="onboarding_finish">進入主設定</string>
     <string name="settings_browser_waiting_connection">等待網頁端連線</string>
-    <string name="onboarding_permissions_body">點選下方按鈕申請缺少的權限，各項會顯示實際授權狀態。修改系統設定返回後會重新檢查。TiPlay 通話和 Siri 需要麥克風；USB 裝置授權會在插線連接時由系統申請。完成後請在車用瀏覽器開啟配對連結。</string>
+    <string name="onboarding_permissions_body">查看下方權限。返回 App 後會重新檢查。</string>
     <string name="onboarding_grant_missing">申請缺少的權限</string>
     <string name="onboarding_usb_vpn">允許 USB VPN 連線</string>
     <string name="onboarding_permissions_ready">執行階段權限已齊全，請檢查下方系統設定。</string>

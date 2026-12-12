@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createAirPlayControls } from '../../site/play/airplay-controls.js';
+import { createBrowserNotice } from '../../site/play/browser-notice.js';
 await import('../../site/play/airplay-photo.js');
 
 const flush = async () => { for (let i = 0; i < 100; i++) await Promise.resolve(); };
@@ -26,12 +27,13 @@ class Element extends EventTarget {
   getAttribute(name) { return this.attributes.get(name) ?? null; }
   remove() { if (this.parent) { this.parent.children = this.parent.children.filter(element => element !== this); this.parent = null; } }
 }
-function fixture(t, { moduleGate = null, photoDecode = async () => {} } = {}) {
+function fixture(t, { moduleGate = null, photoDecode = async () => {}, language = 'en', audioPlayerError = null, captureFailure = false, onFailureListener = null } = {}) {
   const previous = globalThis.document;
   globalThis.document = { createElement: name => Object.assign(new Element(), name === 'img' ? { decode: photoDecode } : {}) };
-  const stage = new Element(), sent = [], requests = [], players = [];
-  const controls = createAirPlayControls(stage, event => sent.push(event), 'en', {
+  const stage = new Element(), sent = [], requests = [], players = [], failures = [];
+  const controls = createAirPlayControls(stage, event => sent.push(event), language, {
     credentials: () => ({ code: 'resource-token', session: 'browser-owner' }), host: () => 'phone.test',
+    onFailure: captureFailure ? (slot, result) => { failures.push({ slot, result }); onFailureListener?.(slot, result); } : null,
     fetchPhone(route, init) {
       const request = { ...deferred(), route, signal: init.signal };
       const aborted = () => request.reject(new DOMException('Request aborted', 'AbortError'));
@@ -58,6 +60,7 @@ function fixture(t, { moduleGate = null, photoDecode = async () => {} } = {}) {
         };
         players.push(player); return player;
       }, createAudioPlayer(layer, options) {
+        if (audioPlayerError) throw audioPlayerError;
         const surface = new Element(), stop = new Element();
         stop.addEventListener('click', options.stop); surface.append(stop); layer.append(surface);
         const player = { surface, stop, options, snapshots: [], disposed: false,
@@ -84,7 +87,7 @@ function fixture(t, { moduleGate = null, photoDecode = async () => {} } = {}) {
     assert.ok(requests[index], 'the player shell precedes its resource probe');
     requests[index].resolve(new Response(null, { status: 206, headers: { 'Content-Type': 'video/mp4' } })); await flush();
   };
-  return { controls, directive, layer, stage, get stop() { return players.at(-1)?.stop; }, sent, requests, players, indicator, probeReady };
+  return { controls, directive, layer, stage, get stop() { return players.at(-1)?.stop; }, sent, requests, players, failures, indicator, probeReady };
 }
 
 test('cast preparation uses the player loading state until actual playing', async t => {
@@ -518,4 +521,193 @@ test('unavailable audio navigation stays inert and retired callbacks cannot cont
   assert.deepEqual(h.sent, [], 'old callbacks cannot navigate the new playback ID');
   current.options.onNext();
   assert.deepEqual(h.sent, [{ k: 'ap', id: 42, a: 'next' }]);
+});
+
+
+test('audio controls initialization failures describe the controls in both languages', async t => {
+  for (const language of ['en', 'zh']) for (const failure of ['module', 'player']) {
+    await t.test(`${language} ${failure}`, async t => {
+      const gate = deferred();
+      const h = fixture(t, { language, moduleGate: failure === 'module' ? gate.promise : null,
+        audioPlayerError: failure === 'player' ? new Error('control construction failed') : null });
+      h.controls.update(h.directive({ kind: 'audio', resource: undefined }));
+      if (failure === 'module') gate.reject(new Error('module load failed'));
+      await flush();
+      const message = h.layer.children.find(element => element.className === 'airplay-error');
+      assert.equal(message?.role, 'alert');
+      assert.equal(message.textContent, language === 'zh'
+        ? '无法显示 AirPlay 音频控制，请重新加载本页。'
+        : 'Unable to show AirPlay audio controls. Reload this page.');
+      assert.equal(h.controls.videoActive(), true);
+      assert.deepEqual(h.sent, [], 'controls failure must not send stop or playback-failure commands');
+    });
+  }
+});
+
+test('a retired audio controls load cannot show a stale error', async t => {
+  const gate = deferred();
+  const h = fixture(t, { moduleGate: gate.promise });
+  h.controls.update(h.directive({ kind: 'audio', resource: undefined }));
+  h.controls.update(null);
+  gate.reject(new Error('late module failure'));
+  await flush();
+  assert.equal(h.layer.children.length, 0);
+  assert.equal(h.layer.hidden, true);
+  assert.deepEqual(h.sent, []);
+});
+
+
+test('video failure survives auto-retirement, background audio and clears on new visual', async t => {
+  const h = fixture(t, { captureFailure: true });
+  const visual = h.directive({ id: 40 });
+  h.controls.update(visual); await flush();
+  h.requests[0].reject(Error('private-route-A')); await flush(); h.requests[1].reject(Error('private-route-B')); await flush();
+  const first = h.failures.at(-1);
+  assert.deepEqual(first, { slot: 'visual', result: { id: 1, text: 'Unable to play video. Try again from your iPhone.', visible: true } });
+  assert.equal(h.layer.children.some(element => element.className === 'airplay-error'), false);
+  h.controls.update(null); assert.deepEqual(h.failures.at(-1), first, 'auto-retirement must not erase the failure');
+  h.controls.update({ id: 55, kind: 'audio' }); await flush();
+  assert.ok(h.failures.some(({ slot, result }) => slot === 'visual' && result?.id === first.result.id));
+  h.controls.setCarPlayRunning(true); h.controls.update(null);
+  assert.deepEqual(h.failures.at(-1), first, 'an existing background audio item can have a larger ID');
+  h.controls.update(h.directive({ id: 56 })); await flush();
+  assert.ok(h.failures.some(({ slot, result }) => slot === 'visual' && result === null), 'new visual retires old visual failure');
+});
+
+test('photo failure survives receiver retirement and unconfirmed stop, but browser stop retires it', async t => {
+  for (const exit of ['explicit', 'session']) await t.test(exit, async t => {
+    const h = fixture(t, { captureFailure: true, photoDecode: async () => { throw Error('private-photo'); } });
+    h.controls.update({ id: 40, kind: 'photo', resource: 'photo', outputAllowed: true }); await flush();
+    const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jAwAAAABJRU5ErkJggg==', 'base64');
+    h.requests[0].resolve(new Response(bytes, { headers: { 'Content-Type': 'image/png' } })); await flush();
+    const first = h.failures.at(-1);
+    assert.deepEqual(first, { slot: 'visual', result: { id: 1, text: 'Unable to display photo. Try again from your iPhone.', visible: true } });
+    assert.equal(h.layer.children.some(element => element.className === 'airplay-error'), false);
+    if (exit === 'explicit') { h.stop.dispatchEvent(new Event('click')); assert.deepEqual(h.failures.at(-1), first, 'an unconfirmed stop does not erase failure'); h.controls.update(null); assert.deepEqual(h.failures.at(-1), first); }
+    else { h.controls.update(null); assert.deepEqual(h.failures.at(-1), first); h.controls.update(null, { sessionEnded: true }); assert.deepEqual(h.failures.at(-1), { slot: 'visual', result: null }); }
+  });
+});
+
+test('background audio control failure cannot replace an unacknowledged visual failure', async t => {
+  const h = fixture(t, { captureFailure: true, audioPlayerError: Error('private-device') });
+  h.controls.update(h.directive({ id: 40 })); await flush();
+  h.requests[0].reject(Error('private-route-A')); await flush(); h.requests[1].reject(Error('private-route-B')); await flush();
+  const original = h.failures.at(-1);
+  h.controls.update(null); h.controls.update({ id: 55, kind: 'audio' }); await flush();
+  assert.ok(h.failures.some(({ slot, result }) => slot === 'controls' && result?.text === 'Unable to show AirPlay audio controls. Reload this page.'));
+  assert.ok(h.failures.some(({ slot, result }) => slot === 'visual' && result?.id === original.result.id));
+  h.controls.update(null); assert.deepEqual(h.failures.at(-1), original, 'control retirement leaves visual notice');
+  h.controls.update(null, { sessionEnded: true });
+  assert.ok(h.failures.some(({ slot, result }) => slot === 'visual' && result === null));
+});
+
+
+test('dismissed visual failure stays dismissed after receiver teardown while a separate control error remains visible', async t => {
+  const fixtureNotice = () => {
+    const nodes = Object.fromEntries(['heading', 'message', 'close'].map(k => [k, { textContent: '', addEventListener(_type, callback) { this.click = callback; } }]));
+    const root = { hidden: true, querySelector(selector) { return nodes[selector.match(/data-browser-(\w+)/)[1]]; } };
+    return { root, nodes, api: createBrowserNotice(root) };
+  };
+  const visual = fixtureNotice(), controls = fixtureNotice();
+  const h = fixture(t, { captureFailure: true, audioPlayerError: Error('device'), onFailureListener(slot, result) {
+    const notice = slot === 'visual' ? visual.api : controls.api;
+    if (!result) notice.reset(); else { notice.update(result); notice.setVisible(result.visible); }
+  } });
+  h.controls.update(h.directive({ id: 40 })); await flush();
+  h.requests[0].reject(Error('header A')); await flush(); h.requests[1].reject(Error('header B')); await flush();
+  assert.equal(visual.root.hidden, false); visual.nodes.close.click();
+  h.controls.update(null); assert.equal(visual.root.hidden, true);
+  h.controls.update({ id: 55, kind: 'audio' }); await flush();
+  assert.equal(visual.root.hidden, true); assert.equal(controls.root.hidden, false);
+  h.controls.update(null); assert.equal(visual.root.hidden, true); assert.equal(controls.root.hidden, true);
+  h.controls.update(null, { sessionEnded: true });
+  h.controls.update(h.directive({ id: 56 })); await flush();
+  h.requests[2].reject(Error('header C')); await flush(); h.requests[3].reject(Error('header D')); await flush();
+  assert.equal(visual.root.hidden, false, 'new failure after session reset is visible');
+});
+
+
+test('a hidden failed visual remains hidden after receiver teardown and background audio fallback', async t => {
+  const h = fixture(t, { captureFailure: true });
+  const visual = h.directive({ id: 40 });
+  h.controls.update(visual); await flush();
+  h.requests[0].reject(Error('header A')); await flush(); h.requests[1].reject(Error('header B')); await flush();
+  const first = h.failures.at(-1).result;
+  h.controls.update({ ...visual, outputAllowed: false, revision: 2 });
+  assert.deepEqual(h.failures.at(-1), { slot: 'visual', result: { ...first, visible: false } });
+  h.controls.update(null);
+  assert.deepEqual(h.failures.at(-1), { slot: 'visual', result: { ...first, visible: false } });
+  h.controls.update({ id: 55, kind: 'audio' }); await flush();
+  assert.deepEqual(h.failures.at(-1), { slot: 'visual', result: { ...first, visible: false } });
+});
+
+test('a same-ID resource replacement can report a new fault without exposing its identity', async t => {
+  const h = fixture(t, { captureFailure: true });
+  const visual = h.directive({ id: 40, resource: 'private-first' });
+  h.controls.update(visual); await flush();
+  h.requests[0].reject(Error('header A')); await flush(); h.requests[1].reject(Error('header B')); await flush();
+  const first = h.failures.at(-1);
+  h.controls.update({ ...visual, resource: 'private-next', revision: 2 }); await flush();
+  h.requests[2].reject(Error('header C')); await flush(); h.requests[3].reject(Error('header D')); await flush();
+  const second = h.failures.at(-1);
+  assert.equal(second.slot, 'visual'); assert.equal(second.result.text, first.result.text);
+  assert.notEqual(second.result.id, first.result.id, 'a distinct resource attempt can reopen a dismissed failure');
+  assert.equal(JSON.stringify(h.failures).includes('private-'), false);
+});
+
+test('actual status handlers with simulated snapshots preserve independent failure notices across teardown orderings', async t => {
+  const source = readFileSync(new URL('../../site/play/app.js', import.meta.url), 'utf8');
+  const extract = name => new RegExp(`function ${name}\\([^\\n]*\\) \\{[\\s\\S]*?\\n\\}`, 'm').exec(source)[0];
+  const { createReceiverNoticeTracker, carPlayRunning } = await import('../../site/play/receiver-presentation.js');
+  const makeNotice = () => {
+    const nodes = Object.fromEntries(['heading', 'message', 'close'].map(k => [k, { textContent: '', addEventListener(_type, cb) { this.click = cb; } }]));
+    const root = { hidden: true, querySelector(s) { return nodes[s.match(/data-browser-(\w+)/)[1]]; } };
+    return { nodes, root, api: createBrowserNotice(root) };
+  };
+  for (const mode of ['airplay-only', 'both']) for (const order of ['failure-first', 'retirement-first']) {
+    await t.test(`${mode} ${order}`, async t => {
+      const player = makeNotice(), controls = makeNotice(), receiver = makeNotice(), audio = makeNotice();
+      let onFailure;
+      const h = fixture(t, { captureFailure: true, onFailureListener: (...args) => onFailure(...args) });
+      // Evaluate the actual app's callback wiring, with only the player factory and DOM supplied by the harness.
+      const declaration = source.split('\n').find(line => line.startsWith('const airplayControls = createAirPlayControls('));
+      assert.ok(declaration);
+      const wire = new Function('$', 'createAirPlayControls', 'playerNotice', 'playerControlsNotice', `
+        const outbox = null, lang = 'en', phoneFetch = () => {}, resourceToken = null, session = null, link = {};
+        ${declaration.replace('const airplayControls = ', 'return ')}
+      `);
+      const realControls = wire(() => ({}), (_stage, _send, _language, opts) => { onFailure = opts.onFailure; return h.controls; }, player.api, controls.api);
+      const page = new Function('airplayControls', 'receiverNotice', 'audioNotice', 'createReceiverNoticeTracker', 'carPlayRunning', `
+        let status = null, config = null, portalRevision = null, fitRequestedAt = 0, receiverFailure = false;
+        const receiverNotices = createReceiverNoticeTracker(), browserLocation = { update() {} }, airplayTrust = { update() {} };
+        const browserAudio = { debug() {}, status() {} }, t = key => key;
+        const render = () => airplayControls.setCarPlayRunning(carPlayRunning(status, config));
+        ${extract('applyStatus')}
+        ${extract('updateReceiverNotice')}
+        return { applyStatus };
+      `)(realControls, receiver.api, audio.api, createReceiverNoticeTracker, carPlayRunning);
+      const car = mode === 'both' ? 'suspended' : 'disabled';
+      const status = (playback, receiverState, revision) => ({ airplay: playback, videoSource: null,
+        receivers: { carplay: { state: car }, airplay: { state: receiverState, revision } } });
+      page.applyStatus(status(h.directive({ id: 40 }), 'playing', 1)); await flush();
+      h.requests[0].reject(Error('headers A')); await flush(); h.requests[1].reject(Error('headers B')); await flush();
+      assert.equal(h.sent.some(value => value.k === 'ap-state' && value.failed === true && value.id === 40), true);
+      assert.equal(player.root.hidden, false, 'local visual failure is visible');
+      if (order === 'failure-first') {
+        player.nodes.close.click();
+        page.applyStatus(status(null, 'playback-failed', 2));
+        assert.equal(player.root.hidden, true, 'closing specific error persists');
+        assert.equal(receiver.root.hidden, false, 'uncorrelated generic status has its own card');
+        assert.equal(receiver.nodes.message.textContent, 'airPlayFailureHelp');
+        receiver.nodes.close.click();
+        page.applyStatus(status(null, 'playback-failed', 2));
+        assert.equal(receiver.root.hidden, true, 'a repeated status does not reopen its own dismissed card');
+      } else {
+        page.applyStatus(status(null, 'listening', 2));
+        page.applyStatus(status(null, 'playback-failed', 3));
+        assert.equal(player.root.hidden, false, 'specific failure survives automatic media retirement');
+        assert.equal(receiver.root.hidden, mode === 'airplay-only', 'suspended CarPlay retains foreground attribution even after media retirement');
+      }
+    });
+  }
 });

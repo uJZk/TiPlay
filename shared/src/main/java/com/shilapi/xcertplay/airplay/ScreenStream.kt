@@ -132,7 +132,7 @@ class ScreenStream(
                     Log.i(
                         TAG,
                         "video first decrypted frame sealed=${body.size} plain=${payload.size} " +
-                        "head=${payload.hexPrefix(16)} chacha=${AirPlayCrypto.chachaImplementation}",
+                        "chacha=${AirPlayCrypto.chachaImplementation}",
                     )
                 }
                 val annexB = ScreenCodec.lengthPrefixedToAnnexB(payload)
@@ -181,9 +181,6 @@ class ScreenStream(
         const val MAX_BODY = 8 * 1024 * 1024
     }
 }
-
-private fun ByteArray.hexPrefix(length: Int): String =
-    take(length).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
 /**
  * A VideoConfig payload: the codec, the avcC/hvcC record, and the fourcc [marker] (`avcC`, `hvcC`, or `none`

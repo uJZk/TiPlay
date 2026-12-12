@@ -16,4 +16,7 @@
     <string name="settings_hotspot_reading">正在读取本机热点信息…</string>
     <string name="settings_hotspot_read_success">已读取本机热点信息。连接前请检查名称和密码。</string>
     <string name="settings_hotspot_read_partial">已读取热点名称，无法读取密码，请手动输入。</string>
+    <string name="settings_hotspot_read_incomplete">热点信息未完整读取，未应用。请手动检查。</string>
+    <string name="settings_hotspot_read_changed">读取期间输入已更改，未应用。</string>
+    <string name="settings_hotspot_read_security_mismatch">读取的热点需要密码。请先选择对应的安全类型再重试。</string>
 </resources>

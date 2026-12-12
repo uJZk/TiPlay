@@ -1,4 +1,6 @@
 <resources>
     <string name="settings_ignore_battery_optimization">Ігнорувати оптимізацію батареї</string>
     <string name="settings_battery_settings_unavailable">Налаштування батареї недоступні на цьому пристрої.</string>
+    <string name="settings_battery_optimization_ignored">Оптимізацію батареї для TiPlay вимкнено.</string>
+    <string name="settings_battery_optimization_applied">Оптимізація батареї застосовується до TiPlay.</string>
 </resources>

@@ -16,4 +16,7 @@
     <string name="settings_hotspot_reading">جارٍ قراءة معلومات نقطة الاتصال…</string>
     <string name="settings_hotspot_read_success">تمت قراءة معلومات نقطة الاتصال. تحقق من الاسم وكلمة المرور قبل الاتصال.</string>
     <string name="settings_hotspot_read_partial">تمت قراءة اسم نقطة الاتصال. كلمة المرور غير متاحة؛ أدخلها يدويًا.</string>
+    <string name="settings_hotspot_read_incomplete">تعذرت قراءة معلومات نقطة الاتصال كاملة، ولم تُطبَّق أي تغييرات. تحقّق منها يدويًا.</string>
+    <string name="settings_hotspot_read_changed">تغيّرت المدخلات أثناء القراءة، لذلك لم تُطبَّق أي تغييرات.</string>
+    <string name="settings_hotspot_read_security_mismatch">نقطة الاتصال محمية بكلمة مرور. اختر نوع الأمان المناسب ثم حاول مجددًا.</string>
 </resources>

@@ -2,4 +2,6 @@
 <resources>
     <string name="settings_ignore_battery_optimization">バッテリー最適化を無視</string>
     <string name="settings_battery_settings_unavailable">この端末ではバッテリー設定を開けません。</string>
+    <string name="settings_battery_optimization_ignored">TiPlay のバッテリー最適化は除外されています。</string>
+    <string name="settings_battery_optimization_applied">TiPlay にバッテリー最適化が適用されています。</string>
 </resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_capture_clear_retained">مسح ملفات الالتقاط الخام المحتفظ بها</string>
+    <string name="settings_capture_clear_retained_description">يمسح ملفات الالتقاط الخام الخاصة بهذا التطبيق فقط. قد تحتوي أرشيفات التقارير المؤقتة والتقارير المُصدّرة على بيانات حساسة، ولن تُحذف. لا يلزم إذن التخزين.</string>
+    <string name="settings_capture_clear_retained_success">تم مسح ملفات الالتقاط الخام المحتفظ بها.</string>
+    <string name="settings_capture_clear_retained_failed">تعذر مسح ملفات الالتقاط الخام المحتفظ بها بالكامل. حاول مرة أخرى.</string>
+    <string name="settings_capture_clear_retained_active">أوقف التقاط التصحيح قبل مسح الملفات المحتفظ بها.</string>
+    <string name="settings_capture_clear_retained_unavailable">حالة التقاط التصحيح غير متاحة. حاول مرة أخرى لاحقًا.</string>
+    <string name="settings_capture_clear_retained_busy">هناك عملية أخرى للسجلات قيد التنفيذ. حاول مرة أخرى لاحقًا.</string>
+    <string name="settings_capture_clear_retained_unknown">لا يمكن التأكد من مسح ملفات الالتقاط الخام المحتفظ بها. تحقق وحاول مرة أخرى.</string>
+    <string name="settings_capture_stop_unknown">لا يمكن التأكد من توقف الالتقاط أو مسح الملفات المحتفظ بها. تحقق من الحالة وحاول مرة أخرى.</string>
+</resources>

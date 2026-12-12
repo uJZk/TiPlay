@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_primary_runtime_ready">実行時の権限が許可されました。</string>
+    <string name="onboarding_primary_runtime_missing">未許可の実行時権限：%1$d</string>
+</resources>

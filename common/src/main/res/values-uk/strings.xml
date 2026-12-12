@@ -705,6 +705,7 @@
     <string name="update_up_to_date">У вас вже найновіша версія</string>
     <string name="update_download">Завантажити оновлення</string>
     <string name="update_downloading">Завантаження · %1$d%%</string>
+    <string name="update_downloading_indeterminate">Завантаження</string>
     <string name="update_verifying">Перевірка…</string>
     <string name="update_install">Установити %1$s</string>
     <string name="update_failed">Не вдалося оновити</string>
@@ -894,4 +895,8 @@
     <string name="black_corner_overlay_value">%1$d dp</string>
     <string name="iphone_corner_mask_mode">Маска iPhone (експериментально)</string>
 
+    <string name="settings_diagnostic_pending">Переглянути результат діагностики, що очікує</string>
+    <string name="settings_browser_link_copy_failed">Не вдалося скопіювати посилання. Спробуйте ще раз.</string>
+    <string name="vpn_authorization_granted">Дозвіл VPN надано.</string>
+    <string name="vpn_authorization_not_granted">Дозвіл VPN не надано.</string>
 </resources>

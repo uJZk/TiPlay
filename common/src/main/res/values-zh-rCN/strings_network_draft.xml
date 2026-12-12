@@ -1,0 +1,7 @@
+<resources>
+    <string name="settings_network_pending_invalid">请先完成未保存的网络设置，再更改此选项。</string>
+    <string name="settings_network_pending_conflict">网络设置已在其他位置更改。请重新打开应用并检查后再保存。</string>
+    <string name="settings_network_restored_review">这些网络修改已恢复但尚未保存。请编辑此网络以确认后再保存。</string>
+    <string name="settings_network_restored_selection">部分恢复的连接选项与已保存设置不同，现显示已保存选项，请检查。</string>
+    <string name="settings_network_password_review">保留的密码可能已过期，请编辑密码后再保存。</string>
+</resources>

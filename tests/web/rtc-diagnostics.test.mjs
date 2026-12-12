@@ -84,7 +84,7 @@ test('normal retry status offers an action and countdown without protocol intern
     const page = pageText(language);
     const cases = [
       [{ rtcReason: 'fetch' }, language === 'zh' ? /检查地址.*本地网络访问/ : /Check its address.*local-network access/],
-      [{ status: 404 }, language === 'zh' ? /更新安卓端 TiPlay/ : /Update TiPlay on Android/],
+      [{ status: 404 }, language === 'zh' ? /检查地址.*更新应用/ : /Check the address.*update TiPlay on Android/],
       [{ status: 503 }, language === 'zh' ? /在手机上打开 TiPlay/ : /Open TiPlay on the phone/],
       [{ rtcReason: 'pairing' }, language === 'zh' ? /当前显示的配对码/ : /current code in TiPlay/],
       [{ rtcReason: 'timeout', rtcDiagnostic: { stage: 'remote-ice', localCandidates: 2, remoteCandidates: 0 } },
@@ -97,6 +97,29 @@ test('normal retry status offers an action and countdown without protocol intern
       assert.match(text, action);
       assert.match(text, /8/);
       assert.doesNotMatch(text, /ICE|WebRTC|HTTP|candidate|候选|Peer|DC|secret|9876|v\d+/);
+    }
+  }
+});
+
+// Exercise the actual pairing HTTP response handling before checking the localized retry guidance.
+test('missing interface and invalid pairing response retain their causes and useful retry guidance', async () => {
+  const { webcrypto } = await import('node:crypto');
+  globalThis.window = { crypto: webcrypto };
+  const { authenticateRtcOffer } = await import('../../site/play/rtc-pairing.js');
+  for (const [response, reason] of [
+    [{ ok: false, status: 404, json: async () => { throw new SyntaxError('HTML error'); } }, 'missing-interface'],
+    [{ ok: true, status: 200, json: async () => [] }, 'bad-response'],
+  ]) {
+    let failure;
+    try {
+      await authenticateRtcOffer({ fetchPhone: async () => response, session: 'fixture', code: '1234', offer: 'offer' });
+      assert.fail('Expected pairing to fail');
+    } catch (error) { failure = error; }
+    assert.equal(rtcFailureSummary(failure).reason, reason);
+    for (const language of ['en', 'zh']) {
+      const text = pageText(language).retryStatusText(failure, 8);
+      assert.match(text, language === 'zh' ? /检查地址.*更新应用/ : /Check the address.*update TiPlay on Android/);
+      assert.match(text, /8/);
     }
   }
 });

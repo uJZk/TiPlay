@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_location_approximate">おおよその位置情報が許可されています。必要に応じて正確な位置情報を許可してください。</string>
+    <string name="onboarding_location_incomplete">位置情報の権限が完全には許可されていません。</string>
+</resources>

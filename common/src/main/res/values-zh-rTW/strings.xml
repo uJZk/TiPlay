@@ -757,6 +757,7 @@
     <string name="update_up_to_date">已是最新版本</string>
     <string name="update_download">下載更新</string>
     <string name="update_downloading">正在下載 · %1$d%%</string>
+    <string name="update_downloading_indeterminate">正在下載</string>
     <string name="update_verifying">正在驗證…</string>
     <string name="update_install">安裝 %1$s</string>
     <string name="update_failed">更新失敗</string>
@@ -942,4 +943,8 @@
     <string name="black_corner_overlay_value">%1$d dp</string>
     <string name="iphone_corner_mask_mode">iPhone 遮罩（實驗性）</string>
 
+    <string name="settings_diagnostic_pending">檢視待處理的診斷結果</string>
+    <string name="settings_browser_link_copy_failed">無法複製連結，請重試。</string>
+    <string name="vpn_authorization_granted">VPN 授權已授予。</string>
+    <string name="vpn_authorization_not_granted">VPN 尚未獲得授權。</string>
 </resources>

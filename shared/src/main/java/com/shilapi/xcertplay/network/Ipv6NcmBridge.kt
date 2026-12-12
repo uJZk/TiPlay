@@ -8,7 +8,6 @@ import java.io.Closeable
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
-import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.LockSupport
 
@@ -69,15 +68,11 @@ class Ipv6NcmBridge(
                 peerMac = ipv6.sourceMac
                 if (!loggedInbound) {
                     loggedInbound = true
-                    Log.i(
-                        TAG,
-                        "ncm first inbound ipv6 bytes=${ipv6.payloadLength} " +
-                            "peer=${ipv6.sourceMac.macString()}",
-                    )
+                    Log.i(TAG, "ncm first inbound ipv6 bytes=${ipv6.payloadLength}")
                 }
                 if (inboundLogBudget > 0) {
                     inboundLogBudget--
-                    Log.i(TAG, "ncm inbound ${frame.summary(ipv6.payloadOffset)}")
+                    Ipv6NcmPacketLog.inbound(frame, ipv6.payloadOffset)
                 }
                 output.write(frame, ipv6.payloadOffset, ipv6.payloadLength)
             }
@@ -111,7 +106,7 @@ class Ipv6NcmBridge(
                 }
                 if (outboundLogBudget > 0) {
                     outboundLogBudget--
-                    Log.i(TAG, "ncm outbound ${ipv6.summary(0)}")
+                    Ipv6NcmPacketLog.outbound(ipv6)
                 }
                 val multicastMac = EthernetIpv6Codec.multicastDestinationMac(ipv6)
                 val mac = multicastMac ?: peerMac
@@ -126,7 +121,7 @@ class Ipv6NcmBridge(
                     loggedOutbound = true
                     Log.i(
                         TAG,
-                        "ncm first outbound ipv6 bytes=$length destination=${mac.macString()} multicast=${multicastMac != null}",
+                        "ncm first outbound ipv6 bytes=$length multicast=${multicastMac != null}",
                     )
                 }
                 val frame = EthernetIpv6Codec.build(hostMac, mac, ipv6)
@@ -149,27 +144,6 @@ class Ipv6NcmBridge(
         if (thread.isAlive) thread.interrupt()
     }
 
-    private fun ByteArray.macString(): String =
-        joinToString(":") { byte -> "%02x".format(byte.toInt() and 0xff) }
-
-    private fun ByteArray.summary(offset: Int): String {
-        val payloadBytes = size - offset
-        if (payloadBytes < 40) return "truncated bytes=$payloadBytes"
-        val source = InetAddress.getByAddress(copyOfRange(offset + 8, offset + 24)).hostAddress
-        val destination = InetAddress.getByAddress(copyOfRange(offset + 24, offset + 40)).hostAddress
-        val nextHeader = this[offset + 6].toInt() and 0xff
-        val detail = when {
-            nextHeader == 6 && payloadBytes >= 44 -> " tcp=${u16(offset + 40)}->${u16(offset + 42)}"
-            nextHeader == 17 && payloadBytes >= 44 -> " udp=${u16(offset + 40)}->${u16(offset + 42)}"
-            nextHeader == 58 && payloadBytes >= 41 -> " icmp6=${this[offset + 40].toInt() and 0xff}"
-            else -> ""
-        }
-        return "bytes=$payloadBytes src=$source dst=$destination next=$nextHeader$detail"
-    }
-
-    private fun ByteArray.u16(offset: Int): Int =
-        ((this[offset].toInt() and 0xff) shl 8) or (this[offset + 1].toInt() and 0xff)
-
     private companion object {
         const val TAG = "xcertplay-usb"
         const val READ_TIMEOUT_MILLIS = 1_000L
@@ -177,5 +151,23 @@ class Ipv6NcmBridge(
         const val TUN_READ_BYTES = 4_096
         const val ZERO_READ_BACKOFF_NANOS = 1_000_000L
         const val JOIN_TIMEOUT_MILLIS = 2_000L
+    }
+}
+
+/** Packet diagnostics must not include endpoints, port numbers or packet contents. */
+internal object Ipv6NcmPacketLog {
+    private const val TAG = "xcertplay-usb"
+
+    fun inbound(frame: ByteArray, offset: Int) = log("inbound", frame, offset)
+    fun outbound(packet: ByteArray) = log("outbound", packet, 0)
+
+    private fun log(direction: String, packet: ByteArray, offset: Int) {
+        val length = packet.size - offset
+        val summary = if (length < 40) "truncated bytes=$length" else {
+            val next = packet[offset + 6].toInt() and 0xff
+            val detail = if (next == 58 && length >= 41) " icmp6=${packet[offset + 40].toInt() and 0xff}" else ""
+            "bytes=$length next=$next$detail"
+        }
+        Log.i(TAG, "ncm $direction $summary")
     }
 }

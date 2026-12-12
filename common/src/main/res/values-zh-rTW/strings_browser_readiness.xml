@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_browser_connected">網頁端已連線</string>
+    <string name="settings_browser_video_probing">網頁端已連線，正在檢查畫面</string>
+    <string name="settings_browser_video_unsupported">網頁端已連線，無法顯示 CarPlay 畫面</string>
+    <string name="settings_airplay_mirror_codec_unavailable">網頁端已連線，AirPlay 鏡像無法使用。</string>
+</resources>

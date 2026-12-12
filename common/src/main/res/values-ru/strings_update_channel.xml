@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_update_channel">Канал обновлений</string>
+    <string name="settings_update_channel_stable">Стабильный</string>
+    <string name="settings_update_channel_beta">Бета</string>
+    <string name="settings_update_no_available">Нет доступных обновлений</string>
+    <string name="settings_update_available_version">Доступно обновление: %1$s</string>
+    <string name="settings_update_explanation">При открытии TiPlay приложение пытается проверять обновления каждый день. Требуется подключение к интернету; если проверка не удалась, повторите её позже. Бета-канал также включает стабильные версии.</string>
+    <string name="settings_update_check_failed">Не удалось проверить обновления. Повторите попытку позже.</string>
+    <string name="settings_update_development_build">В версии для разработки обновления недоступны.</string>
+    <string name="settings_update_apk_unreadable">Не удалось прочитать обновление. Загрузите его ещё раз.</string>
+    <string name="settings_update_apk_wrong_package">Это обновление предназначено для другого приложения.</string>
+    <string name="settings_update_apk_not_newer">Это обновление не новее установленного приложения.</string>
+    <string name="settings_update_install_retry">Открыть установщик снова</string>
+    <string name="settings_update_channel_checking_short">Проверка…</string>
+    <string name="settings_update_channel_no_update_short">Нет обновлений</string>
+    <string name="settings_update_channel_available_short">Есть обновление</string>
+    <string name="settings_update_channel_failed_short">Ошибка проверки</string>
+</resources>

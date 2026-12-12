@@ -20,6 +20,13 @@ Address/code stay visible and editable while disconnected. Connect appears above
 Disconnect; pairing-code and address errors stay beside the action. The CarPlay TiPlay icon opens the portal, preserving the session. Re-entering resumes it.
 **Disconnect** stops the session and automatic retries.
 
+The phone distinguishes a live authenticated browser from one ready for CarPlay
+video. After connection it may show **Browser connected, checking video** while the
+browser reports its capabilities, or **Browser connected, CarPlay video unavailable**
+if they are unsupported. A connected browser can still support AirPlay audio;
+connection alone does not establish CarPlay video support. When CarPlay is disabled,
+the unsupported-video state is shown simply as **Browser connected**.
+
 The waiting surface shows short connection or picture states. Receiver phases and
 the video producer are reported separately: waiting for a CarPlay frame must not
 say AirPlay is connecting, and a missing session alone does not prove that TiPlay
@@ -268,7 +275,7 @@ AEC and screen-off behavior require physical tests.
 
 ## Display, settings and lifecycle
 
-The browser reports viewport, decoder capabilities and theme. New CarPlay connections wait for a live authenticated page with usable capabilities; saved dimensions alone never start an iPhone connection. HEVC is selected automatically from that report. Valid Android settings apply immediately and
+The browser reports viewport, decoder capabilities and theme. New CarPlay connections wait for a live authenticated page with a valid viewport and usable H.264 or HEVC capabilities; saved dimensions alone never start an iPhone connection. HEVC is selected automatically from that report. Valid Android settings apply immediately and
 reconnect when negotiation requires it, retaining the settings page. Enabled idle
 CarPlay can resume preparation; disabling it blocks startup/retries. Endpoint edits
 use the explicit browser steps above.

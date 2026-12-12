@@ -3,7 +3,13 @@
 TiPlay supports an Android phone plus car browser. Follow [installation](Install.md) and [build](Build.md) instructions; use a parked car for physical acceptance.
 
 Release-specific test counts and public artifact checks are evidence for their
-recorded source, not interchangeable coverage counts for later engines.
+recorded source; they do not establish that a later working tree passed the checks.
+Use actual run reports and distinguish executed and cached tasks from failed or
+interrupted runs.
+
+## Current refactor checks
+
+See [Android refactor checks](Testing-Android-refactor.md) for the current source-test results, failures and device boundaries.
 
 ## Current release source
 

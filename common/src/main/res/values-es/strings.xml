@@ -693,6 +693,7 @@
     <string name="update_up_to_date">Ya tienes la última versión</string>
     <string name="update_download">Descargar actualización</string>
     <string name="update_downloading">Descargando · %1$d%%</string>
+    <string name="update_downloading_indeterminate">Descargando</string>
     <string name="update_verifying">Verificando…</string>
     <string name="update_install">Instalar %1$s</string>
     <string name="update_failed">Error de actualización</string>
@@ -882,4 +883,8 @@
     <string name="black_corner_overlay_value">%1$d dp</string>
     <string name="iphone_corner_mask_mode">Máscara del iPhone (experimental)</string>
 
+    <string name="settings_diagnostic_pending">Ver resultado de diagnóstico pendiente</string>
+    <string name="settings_browser_link_copy_failed">No se pudo copiar el enlace. Inténtalo de nuevo.</string>
+    <string name="vpn_authorization_granted">Autorización de VPN concedida.</string>
+    <string name="vpn_authorization_not_granted">No se concedió la autorización de VPN.</string>
 </resources>

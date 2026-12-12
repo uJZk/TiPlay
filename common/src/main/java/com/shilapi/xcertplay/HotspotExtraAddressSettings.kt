@@ -1,6 +1,7 @@
 package com.shilapi.xcertplay
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.shilapi.xcertplay.network.HotspotAddressBackend
 import com.shilapi.xcertplay.network.HotspotAddressVpn
 import com.shilapi.xcertplay.network.HotspotExtraAddress
@@ -35,6 +36,16 @@ internal object HotspotExtraAddressSettings {
 
     fun saveMethod(context: Context, method: HotspotAddressMethod) {
         prefs(context).edit().putString(KEY_METHOD, method.name).remove(KEY_ENABLED).apply()
+    }
+
+    /** Observe changes only while the settings card is attached. */
+    fun observeMethod(context: Context, onChanged: () -> Unit): () -> Unit {
+        val preferences = prefs(context)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_METHOD || key == KEY_ENABLED) onChanged()
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        return { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
     /** A method other than Normal is chosen: TiPlay provides [address] for the car. */

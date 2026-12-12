@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_network_android_hotspot">安卓热点</string>
+    <string name="settings_network_wifi_name">Wi-Fi 名称</string>
+    <string name="settings_network_wifi_password">Wi-Fi 密码</string>
+    <string name="settings_network_android_hotspot_name_required">请输入安卓热点名称。</string>
+    <string name="settings_network_wifi_name_required">请输入 Wi-Fi 名称。</string>
+    <string name="settings_network_wifi_name_too_long">Wi-Fi 名称不能超过 32 字节。</string>
+    <string name="settings_network_wifi_password_length">Wi-Fi 密码必须为 8 至 63 个字符。</string>
+</resources>

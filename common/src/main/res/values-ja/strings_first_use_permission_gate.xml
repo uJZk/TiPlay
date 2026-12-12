@@ -1,0 +1,6 @@
+<resources>
+    <string name="first_use_permission_busy">別の権限リクエストが進行中です。後でもう一度お試しください。</string>
+    <string name="first_use_permission_not_granted">権限が許可されませんでした。</string>
+    <string name="first_use_permission_canceled">権限リクエストをキャンセルしました。</string>
+    <string name="first_use_permission_launch_failed">権限のリクエストを開けませんでした。もう一度お試しください。</string>
+</resources>

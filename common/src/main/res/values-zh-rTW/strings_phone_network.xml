@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_network_android_hotspot">Android 熱點</string>
+    <string name="settings_network_wifi_name">Wi-Fi 名稱</string>
+    <string name="settings_network_wifi_password">Wi-Fi 密碼</string>
+    <string name="settings_network_android_hotspot_name_required">請輸入 Android 熱點名稱。</string>
+    <string name="settings_network_wifi_name_required">請輸入 Wi-Fi 名稱。</string>
+    <string name="settings_network_wifi_name_too_long">Wi-Fi 名稱不能超過 32 個位元組。</string>
+    <string name="settings_network_wifi_password_length">Wi-Fi 密碼必須為 8 至 63 個字元。</string>
+</resources>

@@ -34,7 +34,7 @@ class NativeCrashDiagnosticsTest {
     ) = NativeCrashDiagnostics.Record(process, pid, time, reason, 11, 125, 100, 200, trace)
 
     private fun collect(sdk: Int = 31, read: () -> List<NativeCrashDiagnostics.Record>) =
-        NativeCrashDiagnostics.collect(sdk, 1_000, "private.main", cache, read)
+        NativeCrashDiagnostics.collect(sdk, 1_000, "private.main", cache, read = read)
 
     private fun NativeCrashDiagnostics.Capture.info() = requireNotNull(attachments["native-crash/info.txt"]).readText()
 
@@ -173,6 +173,26 @@ class NativeCrashDiagnosticsTest {
             assertTrue(stream.closed)
             assertTrue(cache.listFiles().orEmpty().isEmpty())
         }
+    }
+
+    @Test fun traceCleanupFailureIsNotSilencedAfterCollectionOrCollectionFailure() {
+        val trace = File(cache, "synthetic-trace").apply { mkdir(); resolve("trace.bin").writeBytes(byteArrayOf(1)) }
+        val capture = NativeCrashDiagnostics.Capture(emptyMap(), "test", trace, deleteTree = { false })
+        assertThrows(DiagnosticTraceCleanupFailed::class.java) { capture.close() }
+        assertTrue(trace.isDirectory)
+        trace.deleteRecursively()
+
+        val failure = assertThrows(DiagnosticTraceCleanupFailed::class.java) {
+            NativeCrashDiagnostics.collect(31, 1_000, "private.main", cache, deleteTree = { false }) {
+                listOf(record {
+                    // Force manifest creation to fail after the synthetic trace has been copied.
+                    assertTrue(File(cache.listFiles().orEmpty().single(), "info.txt").mkdir())
+                    ByteArrayInputStream(byteArrayOf(1, 2, 3))
+                })
+            }
+        }
+        assertEquals("Diagnostic trace cleanup failed", failure.message)
+        assertTrue(cache.listFiles().orEmpty().any { it.isDirectory })
     }
 
     @Test fun futureAndMissingExitTimesDoNotProduceNegativeAges() {

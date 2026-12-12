@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_phone_about_tagline">CarPlay и AirPlay в браузере автомобиля.</string>
+    <string name="settings_phone_about_description">TiPlay принимает CarPlay с iPhone на телефон Android и показывает его в браузере автомобиля. Также поддерживается AirPlay.\n\nВ публичных выпусках CarPlay использует экспериментальную идентификацию аксессуара. Совместимость зависит от устройства. TiPlay не сертифицирован Apple.</string>
+</resources>

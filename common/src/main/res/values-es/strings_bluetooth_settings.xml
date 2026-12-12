@@ -1,0 +1,4 @@
+<resources>
+    <string name="settings_bluetooth_enabled">Bluetooth está activado.</string>
+    <string name="settings_bluetooth_disabled">Bluetooth está desactivado.</string>
+</resources>

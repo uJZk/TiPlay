@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_network_android_hotspot">Точка доступу Android</string>
+    <string name="settings_network_wifi_name">Назва Wi-Fi</string>
+    <string name="settings_network_wifi_password">Пароль Wi-Fi</string>
+    <string name="settings_network_android_hotspot_name_required">Введіть назву точки доступу Android.</string>
+    <string name="settings_network_wifi_name_required">Введіть назву Wi-Fi.</string>
+    <string name="settings_network_wifi_name_too_long">Назва Wi-Fi має містити не більше 32 байтів.</string>
+    <string name="settings_network_wifi_password_length">Пароль Wi-Fi має містити від 8 до 63 символів.</string>
+</resources>

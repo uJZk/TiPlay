@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_hotspot_endpoint_saved">Налаштування збережено.</string>
+    <string name="settings_hotspot_endpoint_partial_failure">Деякі зміни могли зберегтися, але підключення може бути не оновлено. Перевірте налаштування.</string>
+    <string name="settings_hotspot_endpoint_port_mismatch">Збережений порт відрізняється від активного порту прослуховування. Натисніть «Зберегти», щоб застосувати його.</string>
+</resources>

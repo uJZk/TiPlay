@@ -37,7 +37,7 @@ class CarHotspotTetheringTest {
     }
 
     @Test fun successfulRequestStillWaitsForActualHotspotState() {
-        assertEquals(Result.TIMED_OUT, enable(start = { it.send(0, null) }))
+        assertEquals(Result.TIMED_OUT, enable(timeoutMillis = 20, start = { it.send(0, null) }))
     }
 
     @Test fun actualEnabledStateCompletesStartup() {
@@ -95,7 +95,7 @@ class CarHotspotTetheringTest {
 
     @Test fun failedAdbFallbackReportsOriginalDiagnostic() {
         val result = CarHotspotTethering.enable(
-            20, { false }, { true }, { false },
+            1_000, { false }, { true }, { false },
             startFallback = { false },
             start = { throw NoSuchMethodException() },
         )
@@ -227,9 +227,10 @@ class CarHotspotTetheringTest {
     }
 
     private fun enable(
+        timeoutMillis: Long = 1_000,
         canWrite: Boolean = true,
         state: () -> Boolean? = { false },
         cancelled: () -> Boolean = { false },
         start: (ResultReceiver) -> Unit = { fail("Unexpected hotspot mutation") },
-    ): Result = CarHotspotTethering.enable(20, cancelled, { canWrite }, state, start)
+    ): Result = CarHotspotTethering.enable(timeoutMillis, cancelled, { canWrite }, state, start)
 }

@@ -1,0 +1,4 @@
+<resources>
+    <string name="settings_local_network_unknown">No se ha concedido el permiso de red local. Vuelve a intentarlo o abre los permisos de la aplicación.</string>
+    <string name="settings_local_network_open_settings">Abrir permisos de la aplicación</string>
+</resources>

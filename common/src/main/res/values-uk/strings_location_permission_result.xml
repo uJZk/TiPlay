@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_location_approximate">Дозволено приблизне місцеположення. За потреби дозвольте точне місцеположення.</string>
+    <string name="onboarding_location_incomplete">Дозвіл на місцеположення надано не повністю.</string>
+</resources>

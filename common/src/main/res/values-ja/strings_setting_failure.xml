@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_change_incomplete">変更が適用されたか確認できませんでした。設定を確認してください。</string>
+    <string name="settings_unknown_value">不明</string>
+    <string name="settings_change_unknown">状態を確認できませんでした。このページを開き直してください。</string>
+</resources>

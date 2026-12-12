@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_primary_runtime_ready">تم منح أذونات التشغيل.</string>
+    <string name="onboarding_primary_runtime_missing">أذونات التشغيل غير الممنوحة: %1$d.</string>
+</resources>

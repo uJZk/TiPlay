@@ -1,0 +1,7 @@
+<resources>
+    <string name="settings_network_pending_invalid">この設定を変更する前に、未保存のネットワーク設定を完了してください。</string>
+    <string name="settings_network_pending_conflict">ネットワーク設定が別の場所で変更されました。アプリを開き直して確認してから保存してください。</string>
+    <string name="settings_network_restored_review">ネットワークの変更は復元されましたが、保存されていません。保存する前にネットワークを編集して確認してください。</string>
+    <string name="settings_network_restored_selection">復元された接続設定の一部が保存済みの設定と異なりました。保存済みの設定を表示していますので、確認してください。</string>
+    <string name="settings_network_password_review">保持されたパスワードは古い可能性があります。保存する前にパスワードを編集してください。</string>
+</resources>

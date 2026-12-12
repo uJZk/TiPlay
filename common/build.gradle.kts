@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "com.shilapi.xcertplay.host"
     compileSdk {
-        version = release(37)
+        version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {
@@ -38,6 +38,8 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
+    implementation("androidx.a2ui.compose:compose-ui:1.0.0-alpha02")
+    implementation("androidx.compose.material3:material3-a2ui:1.0.0-alpha02")
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
@@ -49,6 +51,8 @@ dependencies {
     implementation(libs.androidx.media3.ui)
     implementation(libs.zxing.core)
     testImplementation("com.github.luben:zstd-jni:1.5.7-4")
+    testImplementation("androidx.compose.ui:ui-test-junit4:1.13.0-alpha03")
+    debugImplementation("androidx.compose.ui:ui-test-manifest:1.13.0-alpha03")
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("org.mockito:mockito-core:5.20.0")

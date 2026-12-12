@@ -854,6 +854,7 @@
     <string name="update_up_to_date">You\'re up to date</string>
     <string name="update_download">Download update</string>
     <string name="update_downloading">Downloading · %1$d%%</string>
+    <string name="update_downloading_indeterminate">Downloading</string>
     <string name="update_verifying">Verifying…</string>
     <string name="update_install">Install %1$s</string>
     <string name="update_failed">Update failed</string>
@@ -985,4 +986,8 @@
     <string name="black_corner_overlay_value">%1$d dp</string>
     <string name="iphone_corner_mask_mode">iPhone mask (experimental)</string>
 
+    <string name="settings_diagnostic_pending">View pending diagnostic result</string>
+    <string name="settings_browser_link_copy_failed">Could not copy the link. Try again.</string>
+    <string name="vpn_authorization_granted">VPN authorization granted.</string>
+    <string name="vpn_authorization_not_granted">VPN authorization was not granted.</string>
 </resources>

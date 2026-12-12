@@ -25,6 +25,8 @@ class DiPlaySessionServiceTest {
         val app = RuntimeEnvironment.getApplication()
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
         AirPlayPersistence.saveRunMode(app, CarPlayRunMode.PHONE_BROWSER)
+        BrowserCarPlaySettings.setDisabled(app, false)
+        BrowserCarPlayAudioSettings.saveDisabled(app, false)
         for ((mode, microphone) in listOf(
             CarBluetoothAudio.OFF to true,
             CarBluetoothAudio.ON to true,
@@ -44,6 +46,17 @@ class DiPlaySessionServiceTest {
         BrowserCarPlayAudioSettings.saveDisabled(app, false)
         shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
         assertEquals(false, startedWithMicrophone())
+    }
+
+    @Test fun airPlayOnlyDoesNotArmBackgroundMicrophone() {
+        val app = RuntimeEnvironment.getApplication()
+        AirPlayPersistence.saveRunMode(app, CarPlayRunMode.PHONE_BROWSER)
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        BrowserCarPlayAudioSettings.saveDisabled(app, false)
+        BrowserCarPlaySettings.setDisabled(app, true)
+        assertEquals(false, startedWithMicrophone())
+        BrowserCarPlaySettings.setDisabled(app, false)
+        assertTrue(startedWithMicrophone())
     }
 
     // Car Bluetooth sound applies only in phone + browser mode: a head unit keeps its microphone, whatever was saved.

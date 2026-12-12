@@ -14,7 +14,7 @@ function page() {
   return new Function('createReceiverNoticeTracker', `
     let active = true, portalRevision = null, status = null, fitRequestedAt = 0, config = null;
     let receiverFailure = false;
-    const receiverNotices = createReceiverNoticeTracker(), browserNotice = { reset() {}, update() {} }, t = key => key;
+    const receiverNotices = createReceiverNoticeTracker(), browserNotice = { reset() {}, update() {} }, audioNotice = { reset() {}, update() {} }, receiverNotice = { reset() {}, update() {} }, t = key => key;
     let releases = 0, resizes = 0, viewportCancellations = 0;
     const stage = { hidden: false }, panel = { hidden: true };
     const $ = () => panel;

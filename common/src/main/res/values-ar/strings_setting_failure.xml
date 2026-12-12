@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_change_incomplete">تعذّر التأكد من سريان التغيير. تحقّق من الإعداد.</string>
+    <string name="settings_unknown_value">غير معروف</string>
+    <string name="settings_change_unknown">تعذّر تأكيد الحالة. أعد فتح هذه الصفحة.</string>
+</resources>

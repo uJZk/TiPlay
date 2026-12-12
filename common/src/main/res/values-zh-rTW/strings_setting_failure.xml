@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_change_incomplete">無法確認更改是否生效。請檢查設定。</string>
+    <string name="settings_unknown_value">未知</string>
+    <string name="settings_change_unknown">無法確認狀態。請重新開啟此頁面。</string>
+</resources>

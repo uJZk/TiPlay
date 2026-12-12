@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_update_channel">更新通道</string>
+    <string name="settings_update_channel_stable">正式版</string>
+    <string name="settings_update_channel_beta">測試版</string>
+    <string name="settings_update_no_available">沒有可用更新</string>
+    <string name="settings_update_available_version">可用更新：%1$s</string>
+    <string name="settings_update_explanation">開啟 TiPlay 時會嘗試每日檢查更新。檢查需要連線至網際網路；如果失敗，請稍後再試。測試版通道也包含正式版。</string>
+    <string name="settings_update_check_failed">無法檢查更新，請稍後再試。</string>
+    <string name="settings_update_development_build">開發版本無法檢查更新。</string>
+    <string name="settings_update_apk_unreadable">無法讀取更新檔案，請重新下載。</string>
+    <string name="settings_update_apk_wrong_package">此更新檔案屬於其他 App。</string>
+    <string name="settings_update_apk_not_newer">此更新檔案並不比已安裝的 App 更新。</string>
+    <string name="settings_update_install_retry">再次開啟安裝程式</string>
+    <string name="settings_update_channel_checking_short">檢查中…</string>
+    <string name="settings_update_channel_no_update_short">暫無更新</string>
+    <string name="settings_update_channel_available_short">有更新</string>
+    <string name="settings_update_channel_failed_short">檢查失敗</string>
+</resources>

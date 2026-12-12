@@ -1,0 +1,4 @@
+<resources>
+    <string name="settings_wired_permission_launch_failed">无法打开 USB 本地网络权限请求。请检查权限清单后重试。</string>
+    <string name="settings_location_permission_launch_failed">无法打开位置权限请求。请检查权限清单后重试。</string>
+</resources>

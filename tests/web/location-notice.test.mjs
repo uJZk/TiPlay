@@ -35,7 +35,18 @@ test('HTTPS and unsupported-browser guidance shares the same persistent card', (
   f.notice.show('unsupported');
   assert.equal(f.root.hidden, false);
   assert.match(f.nodes.message.textContent, /does not support/);
+  assert.match(f.nodes.message.textContent, /Disable browser location/);
+  assert.doesNotMatch(f.nodes.message.textContent, /Allow location in browser settings/);
   f.nodes.close.click();
   f.notice.show('anything');
   assert.equal(f.root.hidden, true);
+});
+
+
+test('unsupported browser directs Chinese users to the available iPhone location option', () => {
+  const f = fixture('zh');
+  f.notice.show('unsupported');
+  assert.match(f.nodes.message.textContent, /不支持网页定位/);
+  assert.match(f.nodes.message.textContent, /禁用网页端定位/);
+  assert.doesNotMatch(f.nodes.message.textContent, /浏览器设置.*允许定位/);
 });

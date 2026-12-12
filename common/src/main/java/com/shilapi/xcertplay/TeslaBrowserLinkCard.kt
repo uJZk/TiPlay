@@ -6,12 +6,14 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import android.provider.Settings
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -42,6 +44,13 @@ internal class TeslaBrowserLinkCard(
     private val rerender: () -> Unit,
     private val compactEndpoint: Boolean = false,
     private val hintReporter: ((String, String?) -> Unit)? = null,
+    private val hotspotReader: (Context) -> HotspotAddresses.Current? = HotspotAddresses::current,
+    private val openSystemSettings: (Intent) -> Unit = activity::startActivity,
+    private val clipboardAccess: () -> ClipboardManager? = { activity.getSystemService(ClipboardManager::class.java) },
+    private val writeClipboard: (ClipboardManager, ClipData) -> Unit = { clipboard, clip -> clipboard.setPrimaryClip(clip) },
+    private val pairingControl: A2uiBrowserPairingView? = null,
+    private val endpointControl: A2uiHotspotEndpointEditor? = null,
+    private val localNetworkControl: BrowserLocalNetworkPermission? = null,
 ) {
     private val app = activity.applicationContext
     private var probeToken: LatestSettingsProbe.Token? = null
@@ -63,24 +72,53 @@ internal class TeslaBrowserLinkCard(
             TeslaBrowserLink.browserAddress(app, hotspot) ?: TeslaBrowserPageLinks.PAGE_DEFAULT_PHONE_ADDRESS,
             BrowserEndpointSettings.port(app), explicitEndpoint = true)
         var copyPageLink = connectionLink(null)
-        parent.addView(linkText(pageAddress))
-        actionRow(parent, activity.getString(R.string.settings_browser_link_copy)) { copy(copyPageLink) }
-        settingRow(parent, "${activity.getString(R.string.settings_browser_pairing_code)} · $code") { showPairingCode() }
+        if (hintReporter != null) {
+            val pageText = A2uiBrowserSelectableText(activity, "browser-page-address", pageAddress)
+            parent.addView(pageText.view, LinearLayout.LayoutParams(-1, -2))
+        } else {
+            parent.addView(linkText(pageAddress))
+        }
+        if (hintReporter != null) {
+            val copyAction = A2uiBrowserCopyActionView(activity, onCopy = { copy(copyPageLink, showLegacyToast = false) })
+            parent.addView(copyAction.view, LinearLayout.LayoutParams(-1, -2))
+        } else {
+            // Keep the upstream card's existing native path.
+            actionRow(parent, activity.getString(R.string.settings_browser_link_copy)) { copy(copyPageLink) }
+        }
+        if (pairingControl != null) {
+            parent.addView(pairingControl.row(code), LinearLayout.LayoutParams(-1, -2))
+        } else {
+            settingRow(parent, "${activity.getString(R.string.settings_browser_pairing_code)} · $code") { showPairingCode() }
+        }
         val initialAddress = TeslaBrowserLink.browserAddress(app, null)
             ?: TeslaBrowserPageLinks.PAGE_DEFAULT_PHONE_ADDRESS
         val editable = HotspotExtraAddressSettings.method(app) != HotspotAddressMethod.NORMAL
-        val endpoint: TextView
+        val endpoint: TextView?
+        var phoneEndpoint: A2uiBrowserSelectableText? = null
         if (!compactEndpoint) {
             parent.addView(note(activity.getString(R.string.settings_browser_android_address)).withTopPadding())
             endpoint = linkText("$initialAddress:${BrowserEndpointSettings.port(app)}").also(parent::addView)
         } else if (editable) {
-            settingRow(parent, "${activity.getString(R.string.settings_browser_hotspot_address)} · $initialAddress:${BrowserEndpointSettings.port(app)}") {
-                HotspotExtraAddressCard(activity, indexing, colors, note, settingRow,
-                    { target, title, click -> android.widget.Button(activity).apply {
-                        text = title; setOnClickListener { click() }; target.addView(this)
-                    } }, rerender).editAddress()
+            val label = "${activity.getString(R.string.settings_browser_hotspot_address)} · $initialAddress:${BrowserEndpointSettings.port(app)}"
+            if (endpointControl != null) {
+                parent.addView(endpointControl.row(label), LinearLayout.LayoutParams(-1, -2))
+                endpoint = null
+            } else {
+                settingRow(parent, label) {
+                    HotspotExtraAddressCard(activity, indexing, colors, note, settingRow,
+                        { target, title, click -> android.widget.Button(activity).apply {
+                            text = title; setOnClickListener { click() }; target.addView(this)
+                        } }, rerender).editAddress()
+                }
+                endpoint = parent.getChildAt(parent.childCount - 1) as TextView
             }
-            endpoint = parent.getChildAt(parent.childCount - 1) as TextView
+        } else if (hintReporter != null) {
+            val selectable = A2uiBrowserSelectableText(activity, "browser-local-endpoint",
+                activity.getString(R.string.settings_browser_hotspot_endpoint,
+                    "$initialAddress:${BrowserEndpointSettings.port(app)}"))
+            phoneEndpoint = selectable
+            parent.addView(selectable.view, LinearLayout.LayoutParams(-1, -2))
+            endpoint = null
         } else {
             endpoint = linkText(activity.getString(R.string.settings_browser_hotspot_endpoint,
                 "$initialAddress:${BrowserEndpointSettings.port(app)}")).also(parent::addView)
@@ -95,8 +133,11 @@ internal class TeslaBrowserLinkCard(
                 copyPageLink = connectionLink(hotspot)
                 val address = TeslaBrowserLink.browserAddress(app, hotspot)
                     ?: TeslaBrowserPageLinks.PAGE_DEFAULT_PHONE_ADDRESS
-                endpoint.text = if (!compactEndpoint) "$address:${BrowserEndpointSettings.port(app)}" else if (editable) "${activity.getString(R.string.settings_browser_hotspot_address)} · $address:${BrowserEndpointSettings.port(app)}"
+                val label = if (!compactEndpoint) "$address:${BrowserEndpointSettings.port(app)}" else if (editable) "${activity.getString(R.string.settings_browser_hotspot_address)} · $address:${BrowserEndpointSettings.port(app)}"
                     else activity.getString(R.string.settings_browser_hotspot_endpoint, "$address:${BrowserEndpointSettings.port(app)}")
+                endpoint?.text = label
+                phoneEndpoint?.update(label)
+                if (compactEndpoint && editable) endpointControl?.updateLabel(label)
             }
         }
 
@@ -155,6 +196,12 @@ internal class TeslaBrowserLinkCard(
     }
 
     private fun localNetworkRows(parent: LinearLayout) {
+        val localControl = localNetworkControl
+        if (localControl != null) {
+            // The phone permission row is attached to the stable parent by BrowserSettingsMenu.
+            localControl.refresh()
+            return
+        }
         when (LocalNetworkPermission.state(app)) {
             LocalNetworkPermission.State.NOT_NEEDED -> Unit
             LocalNetworkPermission.State.GRANTED -> {
@@ -165,13 +212,34 @@ internal class TeslaBrowserLinkCard(
                 val message = activity.getString(R.string.settings_browser_local_network_denied)
                 if (hintReporter != null) hintReporter.invoke("permission", message)
                 else parent.addView(note(message).apply { setTextColor(colors.warning) })
-                actionRow(parent, activity.getString(R.string.settings_browser_local_network_allow), ::allowLocalNetwork)
+                if (hintReporter == null) {
+                    actionRow(parent, activity.getString(R.string.settings_browser_local_network_allow)) {
+                        allowLocalNetwork { Toast.makeText(activity, it, Toast.LENGTH_LONG).show() }
+                    }
+                } else {
+                    lateinit var action: A2uiLocalActionButtonView
+                    action = A2uiLocalActionButtonView(activity, LocalSettingsAction.LOCAL_NETWORK_PERMISSION, onAction = {
+                        allowLocalNetwork(action::showFeedback)
+                    })
+                    val host = object : FrameLayout(activity) {
+                        override fun onVisibilityChanged(changedView: View, visibility: Int) {
+                            super.onVisibilityChanged(changedView, visibility)
+                            if (visibility != View.VISIBLE) action.visibilityLost()
+                        }
+                        override fun onVisibilityAggregated(isVisible: Boolean) {
+                            super.onVisibilityAggregated(isVisible)
+                            if (!isVisible) action.visibilityLost()
+                        }
+                    }
+                    host.addView(action.view, FrameLayout.LayoutParams(-1, -2))
+                    parent.addView(host, LinearLayout.LayoutParams(-1, -2))
+                }
             }
         }
     }
 
     // After a denial for good Android answers a request at once, without a dialog: the button would do nothing.
-    private fun allowLocalNetwork() {
+    private fun allowLocalNetwork(onFailure: (Int) -> Unit) {
         val action = LocalNetworkPermission.action(LocalNetworkPermission.requestedBefore(app),
             activity.shouldShowRequestPermissionRationale(LocalNetworkPermission.PERMISSION))
         if (action == LocalNetworkPermission.Action.REQUEST) {
@@ -180,10 +248,10 @@ internal class TeslaBrowserLinkCard(
             return
         }
         try {
-            activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            openSystemSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.fromParts("package", activity.packageName, null)))
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(activity, R.string.open_this_setting_from_your_car_s_settings_app, Toast.LENGTH_LONG).show()
+            onFailure(R.string.open_this_setting_from_your_car_s_settings_app)
         }
     }
 
@@ -192,12 +260,13 @@ internal class TeslaBrowserLinkCard(
      */
     private fun probe(show: (String?) -> Unit) {
         val context = app // The worker must not retain this card or its activity.
+        val readHotspot = hotspotReader
         val extra = HotspotExtraAddressSettings.liveAddress(context)?.hostAddress
         probeToken = probes.request(
             work = {
                 // An added extra address answers both links, so the interfaces need no look.
                 val hotspot = if (extra != null) null
-                else runCatching { HotspotAddresses.current(context) }.getOrNull()?.ipv4?.firstOrNull()?.hostAddress
+                else runCatching { readHotspot(context) }.getOrNull()?.ipv4?.firstOrNull()?.hostAddress
                 hotspot
             },
             deliver = show,
@@ -212,17 +281,25 @@ internal class TeslaBrowserLinkCard(
 
     private fun TextView.withTopPadding(): TextView = apply { setPadding(0, dp(12), 0, 0) }
 
-    private fun copy(link: String) {
-        val clipboard = activity.getSystemService(ClipboardManager::class.java) ?: return
+    private fun copy(link: String, showLegacyToast: Boolean = true): Boolean {
+        // Only the phone A2UI caller passes false and can show an inline failure.
+        // Preserve the upstream native caller's exception and toast behavior.
+        val clipboard = if (showLegacyToast) clipboardAccess() else try { clipboardAccess() }
+        catch (_: SecurityException) { null }
+        catch (_: IllegalStateException) { null }
+        if (clipboard == null) return false
         val clip = ClipData.newPlainText(activity.getString(R.string.app_name), link)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
         }
-        clipboard.setPrimaryClip(clip)
-        // Android 13 and later confirm a copy themselves.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        if (showLegacyToast) writeClipboard(clipboard, clip) else try { writeClipboard(clipboard, clip) }
+        catch (_: SecurityException) { return false }
+        catch (_: IllegalStateException) { return false }
+        // Preserve upstream feedback; Android 13 and later confirm a copy themselves.
+        if (showLegacyToast && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             Toast.makeText(activity, R.string.settings_browser_link_copied, Toast.LENGTH_SHORT).show()
         }
+        return true
     }
 
     private fun showPairingCode() {

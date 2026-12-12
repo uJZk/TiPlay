@@ -7,6 +7,7 @@ import { APP_VERSION } from '../../site/play/app-version.js';
 import { DEFAULT_HOST, abortable, isCode, normalizeHost } from '../../site/play/link.js';
 import { browserDiagnosticEvents, PAGE_VERSION } from '../../site/play/browser-diagnostics.js';
 import { createBrowserDiagnosticLog } from '../../site/play/browser-diagnostic-log.js';
+import { createBrowserNotice } from '../../site/play/browser-notice.js';
 import { phoneSupportsRtcVideo } from '../../site/play/rtc-video.js';
 import { createRtcMediaTransport, RTC_TRANSPORT, RTC_FRAGMENT_BYTES } from '../../site/play/webrtc-transport.js';
 import { decoderStatsMatch } from '../../site/play/video-diagnostics.js';
@@ -15,6 +16,12 @@ import { airPlayContext, airPlayFailed, createReceiverNoticeTracker, videoProble
 
 const play = new URL('../../site/play/', import.meta.url);
 const read = name => readFileSync(new URL(name, play), 'utf8');
+
+test('host input associates its address instructions with the field', () => {
+  const html = read('index.html');
+  assert.match(html, /<input\b[^>]*\bid="host"[^>]*\baria-describedby="host-help"/);
+  assert.match(html, /<p\b[^>]*\bid="host-help"[^>]*\bdata-i18n="hostHelp"/);
+});
 
 test('source replacement requests video-only renegotiation once and ignores old generation messages', async () => {
   const source = /function onVideoMessage\([^\n]*\) \{[\s\S]*?\n\}/.exec(read('app.js'))[0];
@@ -109,7 +116,7 @@ test('decoder setup precedes pairing and the first authenticated clock reaches v
   let finishSetup;
   const codecsReady = new Promise(resolve => { finishSetup = resolve; });
   const events = [];
-  const run = new Function('codecsReady', 'events', 'abortable', `
+  const run = new Function('codecsReady', 'events', 'abortable', 'createReceiverNoticeTracker', 'createBrowserNotice', `
     let streamId = 0, sink = null, retryTimer, retryCountdownTimer, videoAbort, live, phase, lastViewport, rtcMedia, lastError, videoError, videoRestart, currentVideoGeneration = 1;
     const faultDiagnostics = { reset() {} };
     let rtcProgress, resourceToken, controlClock, outbox = null, heartbeatTimer, mediaTiming;
@@ -117,6 +124,16 @@ test('decoder setup precedes pairing and the first authenticated clock reaches v
     const link = { code: '1234' }, session = 'owner', PROTOCOL = 1, videoPath = {};
     const clock = { offset: 10, rtt: 2, at: 100 };
     let authenticated = false;
+    const tracker = createReceiverNoticeTracker(), receiverTracker = createReceiverNoticeTracker();
+    const receiverNodes = Object.fromEntries(['heading', 'message', 'close'].map(key => [key, { textContent: '', addEventListener(_, fn) { this.click = fn; } }]));
+    const receiverRoot = { hidden: true, querySelector(selector) { return receiverNodes[selector.match(/data-browser-(\\w+)/)[1]]; } };
+    const receiverNotice = createBrowserNotice(receiverRoot);
+    const nodes = Object.fromEntries(['heading', 'message', 'close'].map(key => [key, { textContent: '', addEventListener(_, fn) { this.click = fn; } }]));
+    const root = { hidden: true, querySelector(selector) { return nodes[selector.match(/data-browser-(\\w+)/)[1]]; } };
+    const audioNotice = createBrowserNotice(root);
+    const failure = { videoSource: 'airplay', receivers: { carplay: { state: 'suspended' }, airplay: { state: 'audio-failed', revision: 5 } } };
+    function reportFailure() { const result = tracker.observe(failure, { mode: 'airplay-mirror', epoch: 1 }); if (result.noticeId) audioNotice.update({ id: result.noticeId, text: 'audio-failed' }); }
+    function reportReceiverFailure() { const state = { ...failure, receivers: { ...failure.receivers, airplay: { state: 'playback-failed', revision: 6 } } }; const result = receiverTracker.observe(state, { mode: 'airplay-mirror', epoch: 1 }); if (result.noticeId) receiverNotice.update({ id: result.noticeId, text: 'playback-failed' }); }
     const phoneFetch = () => { throw new Error('No unauthenticated HTTP media/control or clock request is allowed.'); };
     const authenticateRtcOffer = async options => {
       if (options.session !== 'owner' || options.code !== '1234' || options.offer !== 'offer') throw new Error('wrong pairing owner');
@@ -126,7 +143,7 @@ test('decoder setup precedes pairing and the first authenticated clock reaches v
     const createRtcMediaTransport = options => {
       events.push(['peer-created']);
       return {
-        video: null, connect: async () => { await options.exchange('offer'); authenticated = true; events.push(['authenticated']); },
+        video: null, close() {}, connect: async () => { await options.exchange('offer'); authenticated = true; events.push(['authenticated']); },
         resourceToken: () => 'random-resource-capability', clockSample: () => ({ serverMs: 100, started: 90, ended: 110 }),
         hello: () => hello, openAudio() {},
       };
@@ -134,7 +151,7 @@ test('decoder setup precedes pairing and the first authenticated clock reaches v
     const browserAudio = { attach(_signal, value) { events.push(['audio-attach', value]); }, clock: value => events.push(['audio-clock', value]) };
     const mediaTimings = new Map([['carplay', { reset: () => events.push(['timing-reset']), mode() {} }]]);
     const timingFor = mode => mediaTimings.get(mode);
-    const render = () => {}, resetReceiverPresentation = () => {}, reportAppearance = () => events.push(['appearance']), scheduleViewport = () => events.push(['viewport']);
+    const render = () => {}, resetReceiverPresentation = () => { tracker.reset(); receiverTracker.reset(); audioNotice.reset(); receiverNotice.reset(); }, reportAppearance = () => events.push(['appearance']), scheduleViewport = () => events.push(['viewport']);
     const setInterval = () => 0, clearInterval = () => {};
     const stop = reason => { throw new Error(reason); }, scheduleRetry = () => { throw new Error('Unexpected retry'); };
     const createClockEstimator = () => ({ observe: (...sample) => { events.push(['clock-sample', ...sample]); return clock; } });
@@ -146,9 +163,9 @@ test('decoder setup precedes pairing and the first authenticated clock reaches v
     ${connect}
     const pending = connectVideo();
     return { pending, setup() { sink = {
-      clock: value => events.push(['video-clock', value]), open: () => events.push(['open']),
-    }; } };
-  `)(codecsReady, events, abortable);
+      clock: value => events.push(['video-clock', value]), open: () => events.push(['open']), stop() {},
+    }; }, reportFailure, dismiss: () => nodes.close.click(), visible: () => !root.hidden, reportReceiverFailure, dismissReceiver: () => receiverNodes.close.click(), receiverVisible: () => !receiverRoot.hidden, reconnect: connectVideo };
+  `)(codecsReady, events, abortable, createReceiverNoticeTracker, createBrowserNotice);
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(events, [], 'decoder setup must finish before pairing or control begins');
   run.setup(); finishSetup('avc1'); await run.pending;
@@ -162,6 +179,15 @@ test('decoder setup precedes pairing and the first authenticated clock reaches v
   }
   assert.ok(index('outbox') > index('authenticated') && index('outbox') < index('open') && index('control-heartbeat') > index('outbox'));
   assert.deepEqual(events.find(([type]) => type === 'audio-attach')[1], { app: 'TiPlay', protocol: 1, audio: true, transport: 'webrtc-datachannel-v1' });
+  run.reportFailure(); assert.equal(run.visible(), true);
+  run.dismiss(); assert.equal(run.visible(), false);
+  run.reportReceiverFailure(); assert.equal(run.receiverVisible(), true);
+  run.dismissReceiver(); assert.equal(run.receiverVisible(), false);
+  await run.reconnect();
+  for (let i = 0; i < 5; i++) run.reportFailure();
+  assert.equal(run.visible(), false, 'successful RTC reconnect and same receiver revision do not reopen the dismissed warning');
+  for (let i = 0; i < 5; i++) run.reportReceiverFailure();
+  assert.equal(run.receiverVisible(), false, 'RTC reconnect preserves dismissed receiver-failure notice');
 });
 
 test('a failed phone capability request retries before pairing and the next attempt includes video', async () => {
@@ -235,58 +261,79 @@ test('a failed phone capability request retries before pairing and the next atte
 function retryPage(lastError) {
   const app = read('app.js');
   const extract = name => new RegExp(`(?:async )?function ${name}\\([^\\n]*\\) \\{([\\s\\S]*?)\\n\\}`).exec(app)[0];
-  let now = 0, nextId = 0;
+  let now = 0, nextId = 0, statusWrites = 0;
   const timers = new Map(), elements = new Map(), overlays = [], overlayStates = [];
   const $ = id => {
-    if (!elements.has(id)) elements.set(id, { setAttribute() {} });
+    if (!elements.has(id)) {
+      const element = { attributes: {}, setAttribute(name, value) { this.attributes[name] = value; }, removeAttribute(name) { delete this.attributes[name]; } };
+      if (id === 'status') {
+        let text = '';
+        Object.defineProperty(element, 'textContent', { get: () => text, set: value => { text = value; statusWrites++; } });
+      }
+      elements.set(id, element);
+    }
     return elements.get(id);
   };
   const setTimer = (callback, delay, repeat) => {
     const id = ++nextId; timers.set(id, { callback, at: now + delay, repeat }); return id;
   };
-  const page = new Function('$', 'Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'renderReconnect', 'lastError', 'rtcFailureSummary', 'PAGE_VERSION', 'airPlayContext', 'airPlayFailed', 'createReceiverNoticeTracker', 'videoProblemFor', 'videoReadyFor', 'videoSourceFor', 'createBrowserDiagnosticLog', `
+  const page = new Function('$', 'Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'renderReconnect', 'lastError', 'rtcFailureSummary', 'PAGE_VERSION', 'airPlayContext', 'airPlayFailed', 'createReceiverNoticeTracker', 'videoProblemFor', 'videoReadyFor', 'videoSourceFor', 'createBrowserDiagnosticLog', 'createBrowserNotice', `
     let phase, retryAt, retryTimer, retryCountdownTimer, reconnects = 0, streamId = 0, videoAbort, rtcMedia, rtcProgress, resourceToken, controlClock;
     const controlWaiters = new Set(), codecsReady = new Promise(() => {}), abortable = value => value;
     let active = true, live = false, notice = null, status = null, unsupported = null, outbox = null, config = null;
     let videoError = null, videoRestart = null, currentVideoGeneration = 1;
-    let receiverFailure = false, videoNoticeId = null;
+    let receiverFailure = false, videoNoticeId = null, attempt = 0, portalRevision = null;
+    const videoPath = { path: 'rtc' }, newSessionId = () => 'new-session';
+    const resizeCanvas = () => {}, scheduleViewport = () => {}, keepScreenOn = () => {}, reportDiagnostics = () => {};
     const receiverNotices = createReceiverNoticeTracker();
     const diagnosticLog = createBrowserDiagnosticLog();
     let heartbeatTimer, statsTimer, lastViewport, fitRequestedAt = 0;
-    const browserLocation = { stop() {} };
-    let problem = null;
-    const browserNotice = { update(value) { if (value) problem = value; }, reset(id) { if (!id || problem?.id === id) problem = null; } };
+    const browserLocation = { stop() {}, update() {} };
+    const noticeFixture = () => {
+      const nodes = Object.fromEntries(['heading', 'message', 'close'].map(key => [key, { textContent: '', addEventListener(_, fn) { this.click = fn; } }]));
+      const root = { hidden: true, querySelector(selector) { return nodes[selector.match(/data-browser-(\\w+)/)[1]]; } };
+      return { root, nodes, notice: createBrowserNotice(root, 'en'), problem: () => root.hidden ? null : { text: nodes.message.textContent } };
+    };
+    const mainNotice = noticeFixture(), soundNotice = noticeFixture(), playNotice = noticeFixture(), browserNotice = mainNotice.notice, audioNotice = soundNotice.notice, receiverNotice = playNotice.notice;
     const codecName = value => value;
     const videoStats = {};
-    const statsVisible = false, link = { code: '1234' }, stage = {}, session = 'session';
+    const statsVisible = false, link = { code: '1234' }, stage = {}; let session = 'session';
     const airplayControls = { update() {}, videoActive: () => false };
     let trustVisible = true, trustClears = 0;
-    const airplayTrust = { clear() { trustVisible = false; trustClears++; } };
-    const browserAudio = { stop() {} }, sink = { stop() {} }, slots = { releaseAll() {} };
+    const airplayTrust = { clear() { trustVisible = false; trustClears++; }, update() {} };
+    const browserAudio = { stop() {}, status() {}, debug() {} }, sink = { stop() {} }, slots = { releaseAll() {} };
     const faultDiagnostics = { reset() {} };
     const cancelViewport = () => {}, cancelMove = () => {}, renderStats = () => {};
     const t = (key, ...args) => args.length ? key + ':' + args.join(',') : key;
     const phoneFetch = () => new Promise(() => {});
     const createClockEstimator = () => ({ observe: () => null, snapshot: () => null });
-    ${['statusText', 'retryStatusText', 'pendingCastForCurrentSource', 'observeDiagnosticSummary', 'render', 'scheduleRetry', 'stop', 'connectVideo'].map(extract).join('\n')}
-    return { scheduleRetry, stop, connectVideo, reconnects: () => reconnects,
+    ${['applyStatus', 'updateReceiverNotice', 'resetReceiverPresentation', 'statusText', 'retryStatusText', 'pendingCastForCurrentSource', 'observeDiagnosticSummary', 'render', 'scheduleRetry', 'start', 'stop', 'connectVideo'].map(extract).join('\n')}
+    return { scheduleRetry, start, stop, connectVideo, reconnects: () => reconnects,
       present(value) {
         phase = 'waiting'; status = value.status ?? null; config = value.config ?? null;
         live = value.live ?? false; unsupported = value.unsupported ?? null;
-        receiverFailure = receiverNotices.observe(status, config).failure;
+        updateReceiverNotice();
         render(); return $('status').textContent;
+      },
+      heartbeat(value) {
+        phase = 'waiting'; config = value.config ?? null; live = value.live ?? false; unsupported = value.unsupported ?? null;
+        applyStatus(value.status); return $('status').textContent;
       },
       connecting(progress) { phase = 'connecting'; rtcProgress = progress; render(); return $('status').textContent; },
       details() { $('diagnostics').open = true; render(); return $('connection-details').textContent; },
-      problem: () => problem, inlineMessage: () => $('message').textContent, statusHidden: () => $('status').hidden,
+      problem: mainNotice.problem, audioProblem: soundNotice.problem, receiverProblem: playNotice.problem,
+      closeMainNotice: () => mainNotice.nodes.close.click(), closeAudioNotice: () => soundNotice.nodes.close.click(), closeReceiverNotice: () => playNotice.nodes.close.click(), inlineMessage: () => $('message').textContent, statusHidden: () => $('status').hidden,
+      fieldAttributes: name => $('code' === name ? 'code' : 'host').attributes,
+      errorLinkHidden: name => $(name + '-error-link').hidden,
       videoFailed(reason) { videoError = reason; render(); },
       summary(value) { observeDiagnosticSummary(value); render(); },
       trustState: () => ({ visible: trustVisible, clears: trustClears }) };
   `)($, { now: () => now }, (callback, delay) => setTimer(callback, delay, 0), id => timers.delete(id),
     (callback, delay) => setTimer(callback, delay, delay), id => timers.delete(id), value => { overlays.push(value.text); overlayStates.push(value); }, lastError, rtcFailureSummary, PAGE_VERSION,
-    airPlayContext, airPlayFailed, createReceiverNoticeTracker, videoProblemFor, videoReadyFor, videoSourceFor, createBrowserDiagnosticLog);
+    airPlayContext, airPlayFailed, createReceiverNoticeTracker, videoProblemFor, videoReadyFor, videoSourceFor, createBrowserDiagnosticLog, createBrowserNotice);
   return {
     ...page, overlays, overlay: () => overlayStates.at(-1), text: () => $('status').textContent,
+    statusWrites: () => statusWrites,
     intervals: () => [...timers.values()].filter(timer => timer.repeat).length,
     advance(milliseconds) {
       const target = now + milliseconds;
@@ -303,6 +350,11 @@ function retryPage(lastError) {
 }
 
 test('video negotiation failures expose the safe video reason without changing connection-stage details', () => {
+  const strings = new Function('return ' + /const STRINGS = (\{[\s\S]*?\n\});/.exec(read('app.js'))[1])();
+  assert.equal(strings.en.rtcVideoCodecFailed, 'This connection can’t show this video format. Reconnect or check Diagnostics.');
+  assert.equal(strings.zh.rtcVideoCodecFailed, '此连接无法显示当前视频格式。请重新连接，或在“诊断”中查看详情。');
+  assert.equal(strings.en.unsupportedHevc, 'This browser can’t show this HEVC picture. Reconnect to try again.');
+  assert.equal(strings.zh.unsupportedHevc, '此浏览器无法显示 HEVC 画面。请重新连接后再试。');
   const page = retryPage();
   page.present({ status: { videoSource: 'carplay' }, config: { mode: 'carplay' } });
   page.videoFailed('codec-profile-not-negotiated');
@@ -353,7 +405,8 @@ test('repeated summaries do not resurrect a retired CarPlay error during cast ta
 
 test('waiting messages follow receiver phase and actual video source rather than session availability', () => {
   const page = retryPage(null);
-  assert.match(read('app.js'), /waitingPhone: '已连接安卓端，等待 iOS…'/);
+  assert.match(read('app.js'), /waitingPhone: '已连接安卓端，正在等待 iPhone…'/);
+  assert.match(read('app.js'), /waitingPhone: 'Connected to Android\. Waiting for iPhone…'/);
   assert.equal(page.present({ status: { state: 'idle' } }), 'waitingSource');
   assert.equal(page.present({ status: { state: 'connecting' } }), 'waitingSource');
   for (const [state, key] of Object.entries({
@@ -384,7 +437,202 @@ test('waiting messages follow receiver phase and actual video source rather than
   assert.equal(page.present({ live: true, config: { codec: 'avc1', mode: 'airplay-mirror' } }), '');
 });
 
+test('idle CarPlay keeps its primary status while showing the explicit AirPlay state', () => {
+  const states = {
+    listening: 'airPlayReadyCompact', starting: 'airPlayStarting',
+    'no-network': 'airPlayDiscoveryUnavailable', permission: 'airPlayPermission',
+    stopped: 'airPlayStopped', failed: 'airPlayUnavailable',
+    'discovery-failed': 'airPlayUnavailable',
+  };
+  for (const carplay of ['ready', 'waiting', 'searching']) {
+    for (const [airplay, key] of Object.entries(states)) {
+      const page = retryPage(null);
+      const status = { videoSource: null, receivers: { carplay: { state: carplay }, airplay: { state: airplay } } };
+      const expected = 'waitingPhone\n' + key;
+      assert.equal(page.present({ status }), expected, carplay + ' / ' + airplay);
+      assert.equal(page.overlay().text, expected, 'the waiting surface exposes the same two states');
+    }
+  }
+  const strings = new Function('return ' + /const STRINGS = (\{[\s\S]*?\n\});/.exec(read('app.js'))[1])();
+  assert.equal(strings.en.airPlayReadyCompact, 'AirPlay is ready.');
+  assert.equal(strings.zh.airPlayReadyCompact, 'AirPlay 已就绪。');
+});
+
+test('secondary AirPlay status does not infer old snapshots or displace active content and connection errors', () => {
+  const page = retryPage(null);
+  const receivers = { carplay: { state: 'ready' }, airplay: { state: 'listening' } };
+  assert.equal(page.present({ status: { receivers } }), 'waitingPhone', 'an older snapshot does not establish an empty source');
+  assert.equal(page.present({ status: { videoSource: null, receivers: { carplay: receivers.carplay } } }), 'waitingPhone');
+  for (const state of ['disabled', 'unknown']) {
+    assert.equal(page.present({ status: { videoSource: null, receivers: { ...receivers, airplay: { state } } } }), 'waitingPhone', state);
+  }
+  for (const [state, key] of [['blocked', 'carPlayBlocked'], ['failed', 'carPlayFailed'], ['connecting', 'phoneConnecting']]) {
+    assert.equal(page.present({ status: { videoSource: null, receivers: { ...receivers, carplay: { state } } } }), key, state);
+  }
+  const idle = { videoSource: null, receivers };
+  page.present({ status: idle });
+  assert.equal(page.connecting(), 'connecting', 'transport connection takes precedence');
+  page.scheduleRetry(2000);
+  assert.equal(page.text(), 'lost:2', 'transport retry takes precedence');
+
+  assert.equal(page.present({ live: true, config: { mode: 'carplay' },
+    status: { videoSource: 'carplay', receivers } }), '', 'a live CarPlay picture stays unobstructed');
+  assert.equal(page.overlay().live, true);
+  assert.equal(page.present({ config: { mode: 'carplay' },
+    status: { videoSource: 'carplay', receivers } }), 'waitingFrame', 'an explicit CarPlay source retains picture status');
+  for (const kind of ['audio', 'photo', 'video']) {
+    assert.equal(page.present({ status: { videoSource: null, receivers,
+      airplay: { kind, resource: 'active', outputAllowed: true } } }), '', kind);
+    assert.equal(page.statusHidden(), true, kind);
+  }
+  assert.equal(page.present({ status: { videoSource: null,
+    receivers: { carplay: receivers.carplay, airplay: { state: 'loading' } } } }), '',
+    'a pending cast does not inherit idle receiver text');
+  assert.equal(page.overlay().live, true, 'the reconnect surface does not cover a pending cast');
+  assert.equal(page.present({ status: { videoSource: 'airplay', receivers } }), 'waitingVideo');
+});
+
+test('unchanged receiver status does not repeatedly update the live region', () => {
+  const page = retryPage(null);
+  const status = { videoSource: null, receivers: { carplay: { state: 'ready' }, airplay: { state: 'listening' } } };
+  assert.equal(page.present({ status }), 'waitingPhone\nairPlayReadyCompact');
+  const written = page.statusWrites();
+  assert.ok(written > 0);
+  assert.equal(page.heartbeat({ status }), 'waitingPhone\nairPlayReadyCompact');
+  assert.equal(page.present({ status }), 'waitingPhone\nairPlayReadyCompact');
+  assert.equal(page.statusWrites(), written, 'polling an unchanged status does not reannounce it');
+  const changed = { ...status, receivers: { ...status.receivers, airplay: { state: 'no-network' } } };
+  assert.equal(page.heartbeat({ status: changed }), 'waitingPhone\nairPlayDiscoveryUnavailable');
+  assert.equal(page.statusWrites(), written + 1, 'a real status change is announced');
+});
+
+test('malformed receiver states fall back without using object prototype keys', () => {
+  const invalidStates = ['constructor', 'toString', '__proto__', ['listening'], ['ready'],
+    { toString: null, valueOf: null }, 3, null];
+  for (const state of invalidStates) {
+    const onlyAirPlay = retryPage(null);
+    assert.equal(onlyAirPlay.present({ status: { videoSource: null,
+      receivers: { carplay: { state: 'disabled' }, airplay: { state } } } }), 'carPlayDisabled',
+      'an unknown AirPlay state must not imply AirPlay is disabled or ready');
+    const both = retryPage(null);
+    assert.equal(both.present({ status: { videoSource: null,
+      receivers: { carplay: { state: 'ready' }, airplay: { state } } } }), 'waitingPhone',
+      'an unknown AirPlay state must not be added to the CarPlay status');
+    const unknownCarPlay = retryPage(null);
+    assert.equal(unknownCarPlay.present({ status: { videoSource: null,
+      receivers: { carplay: { state }, airplay: { state: 'disabled' } } } }), 'waitingSource',
+      'an unknown CarPlay state must keep the generic waiting status');
+  }
+});
+
+test('AirPlay-only and disabled receivers show their actual state without hiding active media', () => {
+  const page = retryPage(null);
+  const status = state => ({ videoSource: null, receivers: { carplay: { state: 'disabled' }, airplay: { state } } });
+  for (const [state, expected] of Object.entries({
+    listening: 'airPlayReady', starting: 'airPlayStarting', 'no-network': 'airPlayDiscoveryUnavailable',
+    stopped: 'airPlayStopped', failed: 'airPlayUnavailable', 'discovery-failed': 'airPlayUnavailable',
+    'audio-failed': 'airPlayAudioUnavailable', 'playback-failed': 'airPlayUnavailable',
+    permission: 'airPlayPermission', disabled: 'receiversDisabled',
+  })) {
+    assert.equal(page.present({ status: status(state) }), expected, state);
+  }
+  assert.equal(page.present({ status: { ...status('listening'), videoSource: 'airplay' } }), 'waitingVideo');
+  assert.equal(page.present({ status: { ...status('listening'), airplay: { kind: 'audio' } } }), '');
+  assert.equal(page.present({ status: { ...status('listening'), airplay: { kind: 'photo', resource: 'photo' } } }), '');
+  assert.equal(page.present({ status: { videoSource: null, receivers: { carplay: { state: 'disabled' } } } }), 'carPlayDisabled',
+    'a missing receiver state does not imply AirPlay is disabled');
+});
+
+test('AirPlay-only page presents discovery failure, network loss and recovery', () => {
+  const page = retryPage(null);
+  for (const [state, expected] of [
+    ['discovery-failed', 'airPlayUnavailable'], ['no-network', 'airPlayDiscoveryUnavailable'], ['listening', 'airPlayReady'],
+  ]) {
+    assert.equal(page.present({ status: { videoSource: null,
+      receivers: { carplay: { state: 'disabled' }, airplay: { state } } } }), expected);
+  }
+  const strings = new Function(`return ${/const STRINGS = (\{[\s\S]*?\n\});/.exec(read('app.js'))[1]}`)();
+  assert.equal(strings.en.airPlayUnavailable, 'AirPlay is unavailable. Check TiPlay on the Android device.');
+  assert.equal(strings.en.airPlayDiscoveryUnavailable, 'AirPlay isn’t discoverable on the network. Check the Android device’s network.');
+  assert.equal(strings.en.airPlayReady, 'Ready for AirPlay. Start AirPlay on your iPhone.');
+  assert.equal(strings.zh.airPlayUnavailable, 'AirPlay 不可用。请检查安卓端 TiPlay。');
+  assert.equal(strings.zh.airPlayDiscoveryUnavailable, 'AirPlay 暂时无法通过网络被发现。请检查安卓设备的网络。');
+  assert.equal(strings.zh.airPlayReady, 'AirPlay 已就绪。请在 iPhone 上开始投屏。');
+});
+
+test('blocked CarPlay directs both languages to Android settings and permissions', () => {
+  const strings = new Function(`return ${/const STRINGS = (\{[\s\S]*?\n\});/.exec(read('app.js'))[1]}`)();
+  assert.equal(strings.en.carPlayBlocked, 'Check CarPlay connection settings and permissions in TiPlay on Android.');
+  assert.equal(strings.zh.carPlayBlocked, '请在安卓端 TiPlay 检查 CarPlay 连接设置和权限。');
+  const page = retryPage(null);
+  assert.equal(page.present({ status: { videoSource: null,
+    receivers: { carplay: { state: 'blocked' }, airplay: { state: 'disabled' } } } }), 'carPlayBlocked');
+});
+
+test('network discovery failure gives an accurate localized status for AirPlay-only mode', () => {
+  const strings = new Function(`return ${/const STRINGS = (\{[\s\S]*?\n\});/.exec(read('app.js'))[1]}`)();
+  assert.equal(strings.en.airPlayDiscoveryUnavailable, 'AirPlay isn’t discoverable on the network. Check the Android device’s network.');
+  assert.equal(strings.zh.airPlayDiscoveryUnavailable, 'AirPlay 暂时无法通过网络被发现。请检查安卓设备的网络。');
+  const page = retryPage(null);
+  assert.equal(page.present({ status: { videoSource: null,
+    receivers: { carplay: { state: 'disabled' }, airplay: { state: 'no-network' } } } }), 'airPlayDiscoveryUnavailable');
+  assert.equal(page.present({ status: { videoSource: null,
+    receivers: { carplay: { state: 'disabled' }, airplay: { state: 'listening' } } } }), 'airPlayReady');
+});
+
+test('AirPlay-only audio startup does not report disabled CarPlay while playback state arrives', () => {
+  const page = retryPage(null);
+  const receivers = { carplay: { state: 'disabled' }, airplay: { state: 'audio' } };
+  assert.equal(page.present({ status: { videoSource: null, receivers } }), 'airPlayStarting');
+  assert.equal(page.present({ status: { videoSource: null, receivers, airplay: { kind: 'audio' } } }), '');
+  assert.equal(page.present({ status: { videoSource: null,
+    receivers: { ...receivers, airplay: { state: 'listening' } } } }), 'airPlayReady');
+  assert.equal(page.present({ status: { videoSource: null,
+    receivers: { ...receivers, airplay: { state: 'disabled' } } } }), 'receiversDisabled');
+  assert.equal(page.present({ config: { mode: 'carplay' }, status: { videoSource: 'carplay',
+    receivers: { carplay: { state: 'connected' }, airplay: { state: 'audio' } } } }), 'waitingFrame');
+});
+
+test('AirPlay-only cast ending between snapshots does not report disabled CarPlay', () => {
+  const page = retryPage(null);
+  for (const state of ['playing', 'paused']) {
+    const receivers = { carplay: { state: 'disabled' }, airplay: { state } };
+    assert.equal(page.present({ status: { videoSource: null, receivers, airplay: null } }), 'waitingSource', state);
+    assert.equal(page.present({ status: { videoSource: null, receivers, airplay: { kind: 'video', resource: 'movie' } } }), '', state);
+  }
+  assert.equal(page.present({ status: { videoSource: null,
+    receivers: { carplay: { state: 'disabled' }, airplay: { state: 'listening' } } } }), 'airPlayReady');
+  assert.equal(page.present({ status: { videoSource: null,
+    receivers: { carplay: { state: 'disabled' }, airplay: { state: 'disabled' } } } }), 'receiversDisabled');
+});
+
+test('an explicitly restored CarPlay source wins over a stale photo receiver state', () => {
+  const page = retryPage(null);
+  const receivers = { carplay: { state: 'connected' }, airplay: { state: 'photo' } };
+  assert.equal(page.present({ status: { videoSource: 'carplay', receivers } }), 'waitingFrame');
+  assert.equal(page.present({ status: { videoSource: null, receivers } }), 'preparingPhoto');
+  assert.equal(page.present({ status: { videoSource: 'carplay', receivers,
+    airplay: { kind: 'photo', resource: 'photo' } } }), '');
+  assert.equal(page.present({ status: { videoSource: 'carplay',
+    receivers: { ...receivers, carplay: { state: 'suspended' } } } }), 'preparingPhoto');
+});
+
+test('an explicitly restored CarPlay source wins over a stale mirror receiver state', () => {
+  const page = retryPage(null);
+  const receivers = { carplay: { state: 'connected' }, airplay: { state: 'mirror' } };
+  assert.equal(page.present({ status: { videoSource: 'carplay', receivers } }), 'waitingFrame');
+  assert.equal(page.present({ status: { videoSource: null, receivers } }), 'waitingVideo');
+  assert.equal(page.present({ status: { videoSource: 'carplay',
+    receivers: { ...receivers, carplay: { state: 'suspended' } } } }), 'waitingVideo', 'a new mirror keeps the foreground during the screen loan');
+  assert.equal(page.present({ status: { videoSource: 'airplay', receivers } }), 'waitingVideo');
+  assert.equal(page.present({ config: { mode: 'airplay-mirror' }, live: true,
+    status: { videoSource: 'airplay', receivers } }), '', 'active mirror video is not hidden');
+});
+
 test('AirPlay handoff and its local-network permission take precedence over a retired CarPlay picture and failure', () => {
+  const strings = new Function('return ' + /const STRINGS = (\{[\s\S]*?\n\});/.exec(read('app.js'))[1])();
+  assert.equal(strings.en.carPlaySuspended, 'CarPlay is waiting for AirPlay to finish.');
+  assert.equal(strings.zh.carPlaySuspended, 'CarPlay 正在等待 AirPlay 结束。');
   const page = retryPage(null);
   const receivers = { carplay: { state: 'suspended' }, airplay: { state: 'listening' } };
   assert.equal(page.present({ config: { mode: 'carplay' }, status: { receivers } }), 'carPlaySuspended');
@@ -434,7 +682,7 @@ test('producer changes and explicit return snapshots supersede old decoded frame
 });
 
 test('only foreground AirPlay faults replace the current phase and active output has no success row', () => {
-  for (const state of ['failed', 'discovery-failed', 'audio-failed', 'playback-failed']) {
+  for (const state of ['failed', 'discovery-failed', 'playback-failed']) {
     const page = retryPage(null);
     assert.equal(page.present({ live: true, config: { mode: 'carplay' }, status: { videoSource: 'carplay',
       receivers: { carplay: { state: 'connected' }, airplay: { state } } } }), '');
@@ -447,6 +695,146 @@ test('only foreground AirPlay faults replace the current phase and active output
   assert.equal(page.statusHidden(), true);
   assert.equal(page.present({ status: { airplay: { id: 8, kind: 'video', resource: 'movie', ready: true, playing: true } } }), '');
   assert.equal(page.statusHidden(), true);
+});
+
+test('audio failures identify the affected output without hiding a working picture', () => {
+  const page = retryPage(null);
+  const mirror = { videoSource: 'airplay', receivers: { carplay: { state: 'suspended' }, airplay: { state: 'mirror', revision: 2 } } };
+  const failure = { ...mirror, receivers: { ...mirror.receivers, airplay: { state: 'audio-failed', revision: 3 } } };
+  const config = { mode: 'airplay-mirror', epoch: 1 };
+  assert.equal(page.present({ live: true, config, status: mirror }), '');
+  assert.equal(page.present({ live: true, config, status: failure }), '', 'live video stays visible');
+  assert.equal(page.overlay().live, true, 'the reconnect surface does not cover live video');
+  assert.equal(page.audioProblem().text, 'airPlayAudioUnavailable');
+  assert.equal(page.present({ config, status: failure }), 'waitingVideo', 'the picture keeps its own waiting status');
+  assert.equal(page.audioProblem().text, 'airPlayAudioUnavailable', 'repeated failure cannot claim recovery');
+  assert.equal(page.present({ config, status: { ...failure, receivers: { ...failure.receivers, airplay: { state: 'playback-failed', revision: 4 } } } }), 'airPlayFailed');
+  assert.equal(page.receiverProblem().text, 'airPlayFailureHelp', 'full playback failure gets its own notice');
+  assert.equal(page.audioProblem(), null, 'the superseded audio notice closes when playback fails');
+  page.closeReceiverNotice();
+  for (let i = 0; i < 5; i++) page.present({ config, status: { ...failure, receivers: { ...failure.receivers, airplay: { state: 'playback-failed', revision: 4 } } } });
+  assert.equal(page.audioProblem(), null);
+  assert.equal(page.receiverProblem(), null, 'repeated playback failure does not reopen its dismissed notice');
+});
+
+test('receiver playback and codec faults survive independent dismissal and heartbeat ordering', () => {
+  const page = retryPage(null), config = { mode: 'airplay-mirror', epoch: 1 };
+  const receivers = { carplay: { state: 'suspended' }, airplay: { state: 'mirror', revision: 1 } };
+  const mirror = { videoSource: 'airplay', receivers };
+  const audio = { ...mirror, receivers: { ...receivers, airplay: { state: 'audio-failed', revision: 2 } } };
+  const failed = { ...mirror, receivers: { ...receivers, airplay: { state: 'playback-failed', revision: 3 } } };
+  page.heartbeat({ config, status: mirror });
+  page.heartbeat({ config, status: audio });
+  assert.equal(page.audioProblem().text, 'airPlayAudioUnavailable');
+  page.heartbeat({ config, status: failed, unsupported: 'hvc1' });
+  assert.equal(page.audioProblem(), null, 'full failure retires the superseded audio notice');
+  assert.equal(page.receiverProblem().text, 'airPlayFailureHelp');
+  assert.equal(page.problem().text, 'unsupportedHevc:hvc1');
+  page.closeMainNotice();
+  for (let i = 0; i < 3; i++) page.heartbeat({ config, status: failed, unsupported: 'hvc1' });
+  assert.equal(page.problem(), null, 'codec does not reopen on heartbeat');
+  assert.equal(page.receiverProblem().text, 'airPlayFailureHelp');
+  page.closeReceiverNotice();
+  for (let i = 0; i < 3; i++) page.heartbeat({ config, status: failed, unsupported: 'hvc1' });
+  assert.equal(page.problem(), null);
+  assert.equal(page.receiverProblem(), null, 'receiver failure does not reopen on heartbeat');
+  page.heartbeat({ config: { ...config, epoch: 2 }, status: mirror, unsupported: 'hvc1' });
+  page.heartbeat({ config: { ...config, epoch: 2 }, status: failed, unsupported: 'hvc1' });
+  assert.equal(page.receiverProblem().text, 'airPlayFailureHelp', 'new casting attempt reports a new failure');
+  assert.equal(page.problem(), null, 'retiring receiver notices never clears the separate dismissed codec');
+  page.stop('badCode');
+  assert.equal(page.receiverProblem(), null, 'session end removes receiver notice');
+});
+
+test('dismissing receiver fault first leaves the codec notice and both stay dismissed', () => {
+  const page = retryPage(null), config = { mode: 'airplay-mirror', epoch: 1 };
+  const failed = { videoSource: 'airplay', receivers: { carplay: { state: 'suspended' }, airplay: { state: 'playback-failed', revision: 4 } } };
+  page.heartbeat({ config, status: failed, unsupported: 'hvc1' });
+  assert.equal(page.receiverProblem().text, 'airPlayFailureHelp');
+  assert.equal(page.problem().text, 'unsupportedHevc:hvc1');
+  page.closeReceiverNotice();
+  page.heartbeat({ config, status: failed, unsupported: 'hvc1' });
+  assert.equal(page.receiverProblem(), null);
+  assert.equal(page.problem().text, 'unsupportedHevc:hvc1');
+  page.closeMainNotice();
+  page.heartbeat({ config, status: failed, unsupported: 'hvc1' });
+  assert.equal(page.receiverProblem(), null);
+  assert.equal(page.problem(), null);
+});
+
+test('receiver and video notices appear in the page notification stack after time-sensitive consent', () => {
+  const html = read('index.html');
+  const stack = html.slice(html.indexOf('<div class="notification-stack">'));
+  assert.match(stack, /id="receiver-notice" role="status" aria-live="polite"/);
+  assert.ok(stack.indexOf('id="airplay-trust"') < stack.indexOf('id="receiver-notice"'));
+  assert.ok(stack.indexOf('id="receiver-notice"') < stack.indexOf('</noscript>'));
+});
+
+test('audio and video faults remain independently visible at the top of the page', () => {
+  const page = retryPage(null);
+  const config = { mode: 'airplay-mirror', epoch: 1 };
+  const receivers = { carplay: { state: 'suspended' }, airplay: { state: 'mirror', revision: 1 } };
+  page.present({ config, status: { videoSource: 'airplay', receivers } });
+  const failed = { videoSource: 'airplay', receivers: { ...receivers, airplay: { state: 'audio-failed', revision: 2 } } };
+  assert.equal(page.present({ config, unsupported: 'hvc1', status: failed }), 'pictureUnavailable');
+  assert.equal(page.problem().text, 'unsupportedHevc:hvc1');
+  assert.equal(page.audioProblem().text, 'airPlayAudioUnavailable', 'codec notice cannot overwrite audio notice');
+  assert.equal(page.overlay().text, 'pictureUnavailable', 'the waiting surface shows the picture failure');
+  assert.equal(page.present({ config, unsupported: 'hvc1', status: failed }), 'pictureUnavailable');
+  assert.equal(page.problem().text, 'unsupportedHevc:hvc1');
+  assert.equal(page.audioProblem().text, 'airPlayAudioUnavailable', 'polling does not overwrite either error');
+  page.closeMainNotice();
+  page.present({ config, unsupported: 'hvc1', status: failed });
+  assert.equal(page.problem(), null, 'heartbeats do not reopen the dismissed video notice');
+  assert.equal(page.audioProblem().text, 'airPlayAudioUnavailable');
+  page.closeAudioNotice();
+  for (let i = 0; i < 5; i++) page.present({ config, unsupported: 'hvc1', status: failed });
+  assert.equal(page.problem(), null);
+  assert.equal(page.audioProblem(), null, 'heartbeats do not reopen the dismissed audio notice');
+  const carplay = retryPage(null);
+  const cp = { mode: 'carplay', epoch: 2 };
+  const audio = { id: 4, kind: 'audio' };
+  const both = { videoSource: 'carplay', airplay: audio,
+    receivers: { carplay: { state: 'connected' }, airplay: { state: 'audio-failed' } } };
+  assert.equal(carplay.present({ config: cp, status: both }), 'waitingFrame', 'audio failure does not hide CarPlay waiting status');
+  assert.equal(carplay.audioProblem().text, 'airPlayAudioUnavailable');
+});
+
+test('disconnect and authentication failure retire audio notices without clearing independent errors', () => {
+  for (const reason of [null, 'badCode']) {
+    const page = retryPage(null);
+    const config = { mode: 'airplay-mirror', epoch: 1 };
+    const state = { videoSource: 'airplay', receivers: { carplay: { state: 'suspended' }, airplay: { state: 'audio-failed', revision: 3 } } };
+    page.present({ config, unsupported: 'hvc1', status: state });
+    assert.equal(page.audioProblem().text, 'airPlayAudioUnavailable');
+    assert.equal(page.problem().text, 'unsupportedHevc:hvc1');
+    page.stop(reason);
+    assert.equal(page.audioProblem(), null, 'ending the browser session removes the audio notice');
+    assert.equal(page.problem().text, 'unsupportedHevc:hvc1', 'unrelated codec explanation is not erased');
+    page.start();
+    page.present({ config, status: state });
+    assert.equal(page.audioProblem().text, 'airPlayAudioUnavailable', 'an explicit new session may report the current fault again');
+  }
+});
+
+test('independent AirPlay audio failure is specific and background CarPlay stays visible', () => {
+  const page = retryPage(null);
+  const config = { mode: 'carplay', epoch: 4 };
+  const audio = { id: 9, kind: 'audio' };
+  const receivers = { carplay: { state: 'connected' }, airplay: { state: 'audio' } };
+  const status = { videoSource: 'carplay', receivers, airplay: audio };
+  assert.equal(page.present({ live: true, config, status }), '');
+  const failure = { ...status, receivers: { ...receivers, airplay: { state: 'audio-failed' } } };
+  assert.equal(page.present({ live: true, config, status: failure }), '');
+  assert.equal(page.overlay().live, true);
+  assert.equal(page.audioProblem().text, 'airPlayAudioUnavailable');
+  const only = retryPage(null);
+  assert.equal(only.present({ status: { videoSource: null, receivers: {
+    carplay: { state: 'disabled' }, airplay: { state: 'audio-failed' } } } }), 'airPlayAudioUnavailable');
+  const unrelated = retryPage(null);
+  assert.equal(unrelated.present({ live: true, config, status: { videoSource: 'carplay', receivers: {
+    carplay: { state: 'connected' }, airplay: { state: 'audio-failed' } } } }), '');
+  assert.equal(unrelated.audioProblem(), null, 'a stale audio failure alone cannot interrupt CarPlay');
 });
 
 test('a new producer epoch waits for its own decoded event while an identical config preserves readiness', () => {
@@ -551,12 +939,13 @@ test('disconnect immediately clears an AirPlay approval before a delayed status 
 test('blank and whitespace address fields connect to the default phone', () => {
   const submit = /\$\('link-form'\)\.addEventListener\('submit', event => \{([\s\S]*?)\n\}\);/.exec(read('app.js'))[1];
   for (const value of ['', '   ', '169.254.111.112:9000', 'invalid']) {
-    const fields = { code: { value: '1234', focus() {} }, host: { value, focus() {} } };
+    const fields = { code: { value: '1234', focus() {}, scrollIntoView() {} }, host: { value, focus() {}, scrollIntoView() {} } };
     const run = new Function('$', 'DEFAULT_HOST', 'normalizeHost', 'isCode', `
       let link, stopped, started = false;
       const active = false, event = { preventDefault() {} };
       const stop = value => { stopped = value; }, saveLink = () => {}, showLink = () => {};
       const start = () => { started = true; };
+      const focusProblemField = id => $(id).focus();
       function submit() { ${submit} }
       submit();
       return { link, stopped, started };
@@ -578,6 +967,95 @@ test('disconnect is a separate full-width row immediately below connect', () => 
   assert.equal([...html.matchAll(/id="disconnect"/g)].length, 1);
   assert.match(read('style.css'), /#connect,#disconnect\{display:block;width:100%;/);
   assert.match(read('style.css'), /#disconnect\{margin-top:8px\}/);
+});
+
+test('pairing errors are linked to their field without losing host help', () => {
+  const page = retryPage(null);
+  page.stop('invalidCode');
+  assert.deepEqual(page.fieldAttributes('code'), { 'aria-invalid': 'true', 'aria-describedby': 'message' });
+  assert.deepEqual(page.fieldAttributes('host'), { 'aria-invalid': 'false', 'aria-describedby': 'host-help' });
+  assert.equal(page.errorLinkHidden('code'), false); assert.equal(page.errorLinkHidden('host'), true);
+  page.stop('invalidHost');
+  assert.deepEqual(page.fieldAttributes('code'), { 'aria-invalid': 'false' });
+  assert.deepEqual(page.fieldAttributes('host'), { 'aria-invalid': 'true', 'aria-describedby': 'host-help message' });
+  assert.equal(page.errorLinkHidden('code'), true); assert.equal(page.errorLinkHidden('host'), false);
+  page.stop('badCode');
+  assert.deepEqual(page.fieldAttributes('code'), { 'aria-invalid': 'true', 'aria-describedby': 'message' });
+  assert.deepEqual(page.fieldAttributes('host'), { 'aria-invalid': 'false', 'aria-describedby': 'host-help' });
+});
+
+test('error navigation exists only for the invalid field and focuses the Connect result', () => {
+  const html = read('index.html');
+  for (const name of ['code', 'host']) assert.match(html, new RegExp(`id="${name}-error-link"[^>]*aria-controls="message"[^>]*hidden`));
+  assert.match(html, /<button id="connect"[\s\S]*?<\/button>[\s\S]*?<p id="message" role="alert" tabindex="-1">/);
+  const listener = /for \(const field of \['code', 'host'\]\) \{\n  const jump = \$\(`\$\{field\}-error-link`\);[\s\S]*?\n\}/.exec(read('app.js'))[0];
+  for (const [active, hidden, expected] of [[false, false, true], [false, true, false], [true, false, false]]) {
+    const run = new Function('active', 'hidden', `
+      let focused = false; const handlers = {};
+      const $ = id => id === 'message' ? { focus() { focused = true; }, scrollIntoView() {} }
+        : { hidden, addEventListener(type, handler) { handlers[id + ':' + type] = handler; } };
+      const keepInSafeView = () => {};
+      ${listener}
+      handlers['code-error-link:click'](); return focused;
+    `)(active, hidden);
+    assert.equal(run, expected);
+  }
+});
+
+test('invalid input and error navigation stay together when they fit in the visual viewport', () => {
+  const focusFunction = /function focusProblemField\([^\n]*\) \{[\s\S]*?\n\}/.exec(read('app.js'))[0];
+  for (const [groupHeight, panelHeight, visualHeight, expected] of [
+    [165, 180, 180, 'group'], [181, 180, 180, 'field'],
+    [110, 240, 100, 'field'], [100, 240, 180, 'group'],
+  ]) {
+    const calls = [];
+    const group = { getBoundingClientRect: () => ({ height: groupHeight }), scrollIntoView: () => calls.push('group') };
+    const input = { parentElement: group, focus: options => calls.push(options.preventScroll ? 'focus' : 'incorrect-focus'),
+      scrollIntoView: () => calls.push('field') };
+    const metrics = { top: 0, bottom: Math.min(panelHeight, visualHeight) };
+    const focus = new Function('$', 'panelViewMetrics', 'keepInSafeView', `${focusFunction}; return focusProblemField`)(
+      () => input, () => metrics, () => {});
+    focus('code');
+    assert.deepEqual(calls, ['focus', expected]);
+  }
+});
+
+test('focused controls stay inside the safe viewport and zoomed scroll coordinates', () => {
+  const keep = /function keepInSafeView\([^\n]*\) \{[\s\S]*?\n\}/.exec(read('app.js'))[0];
+  for (const [top, bottom, scale, bounds, expected] of [
+    [44, 180, 1, { top: 10, bottom: 70, height: 60 }, -34],
+    [15, 135, 1.5, { top: 113, bottom: 179, height: 66 }, 44 / 1.5],
+    [44, 180, 1, { top: 0, bottom: 220, height: 220 }, -44],
+    [44, 180, 1, { top: 50, bottom: 110, height: 60 }, null],
+    [44, 44, 1, { top: 0, bottom: 60, height: 60 }, null],
+    [44, 180, 0, { top: 0, bottom: 60, height: 60 }, null],
+  ]) {
+    const scrolls = [], panel = { scrollBy: options => scrolls.push(options.top) };
+    const fn = new Function(`${keep}; return keepInSafeView`)();
+    fn({ getBoundingClientRect: () => bounds }, { panel, scale, top, bottom });
+    assert.deepEqual(scrolls, expected === null ? [] : [expected]);
+  }
+});
+
+test('editing only retires the error tied to that field or the prior phone/code pairing', () => {
+  const source = read('app.js');
+  const listener = /for \(const field of \['code', 'host'\]\) \$\(field\)\.addEventListener\('input', \(\) => \{[\s\S]*?\n\}\);/.exec(source)[0];
+  for (const [error, field, active, cleared] of [
+    ['invalidCode', 'code', false, true], ['invalidCode', 'host', false, false],
+    ['invalidHost', 'host', false, true], ['invalidHost', 'code', false, false],
+    ['badCode', 'code', false, true], ['badCode', 'host', false, true],
+    ['badCode', 'code', true, false], ['noVideo', 'code', false, false],
+  ]) {
+    const run = new Function('active', 'initial', `
+      let notice = { key: initial }, renders = 0; const handlers = {};
+      const $ = name => ({ addEventListener(_, handler) { handlers[name] = handler; } });
+      const render = () => renders++;
+      ${listener}
+      return { fire: field => handlers[field](), result: () => ({ key: notice?.key, renders }) };
+    `)(active, error);
+    run.fire(field);
+    assert.deepEqual(run.result(), { key: cleared ? undefined : error, renders: cleared ? 1 : 0 });
+  }
 });
 
 test('the service worker precaches every runtime file and leaves sources and the independent clock lab on the network', () => {
@@ -707,4 +1185,66 @@ test('controls wait for authenticated RTC and cannot cross ownership changes dur
   fixture.ready('new-owner');
   await assert.rejects(pending, /owner retired/); assert.deepEqual(calls, []);
   assert.deepEqual(await fixture.postControl(2, [], 'new-owner'), { q: 2 });
+});
+
+test('a real SCTP message size limit stops with accurate guidance in both languages', async () => {
+  const source = read('app.js');
+  const connect = /async function connectVideo\(\) \{([\s\S]*?)\n\}/.exec(source)[0];
+  const strings = new Function(`return ${/const STRINGS = (\{[\s\S]*?\n\});/.exec(source)[1]}`)();
+  class Channel {
+    constructor() { this.readyState = 'connecting'; this.bufferedAmount = 0; }
+    close() { this.readyState = 'closed'; }
+  }
+  class SmallMessagePeer extends EventTarget {
+    constructor() {
+      super(); this.channels = []; this.iceGatheringState = 'complete';
+      this.sctp = { maxMessageSize: RTC_FRAGMENT_BYTES - 1 };
+    }
+    createDataChannel() { const channel = new Channel(); this.channels.push(channel); return channel; }
+    async createOffer() { return { type: 'offer', sdp: 'v=0\r\na=candidate:1 1 udp 1 192.0.2.1 5000 typ host\r\n' }; }
+    async setLocalDescription(value) { this.localDescription = value; }
+    async setRemoteDescription(value) {
+      this.remoteDescription = value;
+      for (const channel of this.channels) { channel.readyState = 'open'; channel.onopen?.(); }
+    }
+    close() {}
+  }
+  for (const language of ['en', 'zh']) {
+    const errors = [];
+    const factory = options => {
+      const media = createRtcMediaTransport({ ...options, PeerConnection: SmallMessagePeer });
+      return { ...media, async connect() {
+        try { return await media.connect(); } catch (error) { errors.push(error.reason); throw error; }
+      } };
+    };
+    const run = new Function('abortable', 'transportFactory', `
+      let streamId = 0, retryTimer, retryCountdownTimer, videoAbort, live, phase, lastViewport, rtcMedia;
+      let lastError, videoError, videoRestart, currentVideoGeneration = 1, rtcProgress, resourceToken, controlClock;
+      let outbox = null, heartbeatTimer, mediaTiming, attempt = 0, stopped, retries = 0;
+      const noop = () => {}, faultDiagnostics = { reset: noop }, controlWaiters = new Set();
+      const link = { code: '1234' }, session = 'fixture', videoPath = { rtcTrack: false }, codecsReady = Promise.resolve('avc1');
+      const phoneFetch = noop;
+      const authenticateRtcOffer = async () => ({ type: 'answer',
+        sdp: 'v=0\\r\\na=candidate:1 1 udp 1 192.0.2.2 5001 typ host\\r\\n',
+        epoch: 7, fragmentBytes: ${RTC_FRAGMENT_BYTES}, transport: '${RTC_TRANSPORT}' });
+      const createRtcMediaTransport = transportFactory;
+      const sink = { clock: noop, stop: noop }, browserAudio = { clock: noop };
+      const mediaTimings = new Map(), timingFor = () => null;
+      const render = noop, reportDiagnostics = noop;
+      const clearTimeout = noop, clearInterval = noop, setTimeout = () => 0;
+      const stop = reason => { stopped = reason; }, scheduleRetry = () => retries++;
+      const createClockEstimator = () => ({ observe: () => null });
+      ${connect}
+      return { connectVideo, stopped: () => stopped, retries: () => retries, close: () => rtcMedia?.close() };
+    `)(abortable, factory);
+    try {
+      await run.connectVideo();
+      assert.deepEqual(errors, ['unsupported-message-size']);
+      assert.equal(run.stopped(), 'unsupportedMessageSize');
+      assert.equal(run.retries(), 0);
+      const text = strings[language][run.stopped()];
+      assert.match(text, language === 'zh' ? /数据大小.*其他浏览器/ : /data size.*another browser/);
+      assert.notEqual(text, strings[language].protocol);
+    } finally { run.close(); }
+  }
 });

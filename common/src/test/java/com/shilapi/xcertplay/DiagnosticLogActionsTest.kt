@@ -115,4 +115,126 @@ class DiagnosticLogActionsTest {
         assertFalse(RawTraffic.enabled)
         assertTrue(captures().isNotEmpty())
     }
+
+    @Test fun successfulExportPreservesReportAndCleanupErrorForBothStopActions() {
+        for (action in listOf(DiagnosticLogAction.STOP_EXPORT, DiagnosticLogAction.STOP_SHARE)) {
+            AirPlayPersistence.saveDiagnosticLogLevel(context, DiagnosticLogLevel.DEBUG)
+            RawTraffic.record("browser/test/in", "synthetic-record".toByteArray())
+            val saved = DiagnosticExportStore.SavedReport(Uri.parse("content://test/saved.zip"), mimeType = "application/zip")
+            val failure = IOException("simulated cleanup failure")
+            try {
+                DiagnosticLogActions.execute(context, action, clearCapture = { throw failure }) { content, share ->
+                    assertFalse(RawTraffic.enabled)
+                    assertEquals(action == DiagnosticLogAction.STOP_SHARE, share)
+                    // Exercising preparation also proves the returned report exists before cleanup.
+                    content.writeTo(ByteArrayOutputStream())
+                    saved
+                }
+                fail("Expected cleanup failure")
+            } catch (error: DiagnosticCleanupAfterExportFailed) {
+                assertSame(saved, error.report)
+                assertSame(failure, error.cause)
+            }
+            assertFalse(RawTraffic.enabled)
+            assertTrue(captures().isNotEmpty())
+        }
+    }
+
+    @Test fun exportFailureDoesNotInvokeCleanup() {
+        var cleanupCalled = false
+        try {
+            DiagnosticLogActions.execute(context, DiagnosticLogAction.STOP_EXPORT,
+                clearCapture = { cleanupCalled = true }) { _, _ -> throw IOException("simulated save failure") }
+            fail("Expected save failure")
+        } catch (_: IOException) { }
+        assertFalse(cleanupCalled)
+        assertFalse(RawTraffic.enabled)
+        assertTrue(captures().isNotEmpty())
+    }
+
+
+    @Test fun savedReportAndRawCaptureSurviveStagingDeleteFailureAndException() {
+        for (action in listOf(DiagnosticLogAction.STOP_EXPORT, DiagnosticLogAction.STOP_SHARE)) {
+            for (throwSecurity in listOf(false, true)) {
+                AirPlayPersistence.saveDiagnosticLogLevel(context, DiagnosticLogLevel.DEBUG)
+                RawTraffic.record("browser/test/in", "synthetic-record".toByteArray())
+                val saved = DiagnosticExportStore.SavedReport(Uri.parse("content://test/saved.zip"), mimeType = "application/zip")
+                val closeError = SecurityException("synthetic cleanup failure")
+                val staging = object : File(context.cacheDir, "synthetic-report.zip") {
+                    override fun exists(): Boolean = true
+                    override fun delete(): Boolean {
+                        if (throwSecurity) throw closeError
+                        return false
+                    }
+                }
+                var rawClearCalled = false
+                var checkpoint: DiagnosticExportStore.SavedReport? = null
+                try {
+                    DiagnosticLogActions.execute(context, action,
+                        clearCapture = { rawClearCalled = true },
+                        prepareContent = { _, name, _, _ -> DiagnosticReportContent(name, "", staging) },
+                        onSaved = { checkpoint = it },
+                    ) { _, share ->
+                        assertEquals(action == DiagnosticLogAction.STOP_SHARE, share)
+                        saved
+                    }
+                    fail("Expected staging cleanup failure")
+                } catch (error: DiagnosticCleanupAfterExportFailed) {
+                    assertSame(saved, error.report)
+                    if (throwSecurity) assertSame(closeError, error.cause)
+                    else assertTrue(error.cause is IOException)
+                }
+                assertSame(saved, checkpoint)
+                assertFalse(rawClearCalled)
+                assertFalse(RawTraffic.enabled)
+                assertTrue(captures().isNotEmpty())
+            }
+        }
+    }
+
+    @Test fun storeFailureRemainsPrimaryWhenStagingCleanupAlsoFails() {
+        val saveError = IOException("synthetic save failure")
+        val closeError = SecurityException("synthetic close failure")
+        val staging = object : File(context.cacheDir, "synthetic-report.zip") {
+            override fun exists(): Boolean = true
+            override fun delete(): Boolean = throw closeError
+        }
+        var rawClearCalled = false
+        try {
+            DiagnosticLogActions.execute(context, DiagnosticLogAction.STOP_EXPORT,
+                clearCapture = { rawClearCalled = true },
+                prepareContent = { _, name, _, _ -> DiagnosticReportContent(name, "", staging) },
+            ) { _, _ -> throw saveError }
+            fail("Expected save failure")
+        } catch (error: IOException) {
+            assertSame(saveError, error)
+            assertTrue(error.suppressed.any { it === closeError })
+        }
+        assertFalse(rawClearCalled)
+        assertFalse(RawTraffic.enabled)
+        assertTrue(captures().isNotEmpty())
+    }
+
+    @Test fun cancellationDuringCleanupIsNotConvertedIntoAnOrdinaryFailure() {
+        val cancelled = java.util.concurrent.CancellationException("synthetic cancellation")
+        try {
+            DiagnosticLogActions.execute(context, DiagnosticLogAction.STOP_EXPORT,
+                clearCapture = { throw cancelled },
+            ) { _, _ -> DiagnosticExportStore.SavedReport(Uri.parse("content://test/saved.zip")) }
+            fail("Expected cancellation")
+        } catch (error: java.util.concurrent.CancellationException) { assertSame(cancelled, error) }
+        assertTrue(captures().isNotEmpty())
+    }
+
+
+    @Test fun retainedExportCallersKeepTheirExistingBestEffortClose() {
+        var deletionTried = false
+        val staging = object : File(context.cacheDir, "synthetic-report.zip") {
+            override fun exists(): Boolean = true
+            override fun delete(): Boolean { deletionTried = true; return false }
+        }
+        DiagnosticReportContent("synthetic.zip", "", staging).use { }
+        assertTrue(deletionTried)
+    }
+
 }

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_help_open_failed">Не удалось открыть справку. Повторите попытку.</string>
+</resources>

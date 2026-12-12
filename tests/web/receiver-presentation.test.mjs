@@ -124,3 +124,16 @@ test('a mirror epoch identifies a new casting attempt even when return and rebor
   assert.equal(next.resetId, first.noticeId);
   assert.notEqual(tracker.observe(failed, { mode: 'airplay-mirror', epoch: 2 }).noticeId, first.noticeId);
 });
+
+
+test('audio and full playback failures have distinct notice identities within one attempt', () => {
+  const tracker = createReceiverNoticeTracker();
+  const item = { id: 9, kind: 'audio' };
+  tracker.observe(status('audio', { playback: item, revision: 1 }), null);
+  const audio = tracker.observe(status('audio-failed', { playback: item, revision: 2 }), null);
+  assert.equal(audio.noticeId, 'airplay:1:audio');
+  assert.equal(tracker.observe(status('audio-failed', { playback: item, revision: 2 }), null).noticeId, audio.noticeId);
+  const playback = tracker.observe(status('playback-failed', { playback: item, revision: 3 }), null);
+  assert.equal(playback.noticeId, 'airplay:1');
+  assert.notEqual(playback.noticeId, audio.noticeId);
+});

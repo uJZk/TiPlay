@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_hotspot_endpoint_saved">تم حفظ الإعدادات.</string>
+    <string name="settings_hotspot_endpoint_partial_failure">قد تكون بعض التغييرات قد حُفظت، لكن الاتصال قد لا يكون محدّثاً. تحقق من الإعدادات.</string>
+    <string name="settings_hotspot_endpoint_port_mismatch">المنفذ المحفوظ يختلف عن منفذ الاستماع الحالي. اختر حفظ لتطبيقه.</string>
+</resources>

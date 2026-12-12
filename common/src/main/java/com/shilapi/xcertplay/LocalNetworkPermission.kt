@@ -55,9 +55,16 @@ internal object LocalNetworkPermission {
         else -> State.DENIED
     }
 
-    /** The permission to request with the connection permissions: only in phone + browser mode, and only where it applies. */
+    /** Local network is needed by both phone/browser and native connection transports when enforced. */
+    fun requiredForConnection(context: Context): List<String> =
+        requiredForConnection(Build.VERSION.SDK_INT, context.applicationInfo.targetSdkVersion) { isDefined(context) }
+
+    internal fun requiredForConnection(sdk: Int, targetSdk: Int, defined: () -> Boolean): List<String> =
+        if (applies(sdk, targetSdk, defined)) listOf(PERMISSION) else emptyList()
+
+    /** Optional phone/browser-only entry for callers that also handle other product modes. */
     fun required(context: Context, phoneBrowser: Boolean): List<String> =
-        if (phoneBrowser && applies(context)) listOf(PERMISSION) else emptyList()
+        if (phoneBrowser) requiredForConnection(context) else emptyList()
 
     /**
      * Asks again while Android still shows its dialog. Once it was asked and Android shows no rationale any more, the
@@ -70,6 +77,19 @@ internal object LocalNetworkPermission {
     fun requestedBefore(context: Context): Boolean = prefs(context).getBoolean(KEY_REQUESTED, false)
 
     fun markRequested(context: Context) = prefs(context).edit().putBoolean(KEY_REQUESTED, true).apply()
+
+    /** Preserve the exact pre-launch state if the system launcher fails synchronously. */
+    internal data class RequestedHistory(val present: Boolean, val value: Boolean)
+    internal fun requestedHistory(context: Context): RequestedHistory = prefs(context).let {
+        RequestedHistory(it.contains(KEY_REQUESTED), it.getBoolean(KEY_REQUESTED, false))
+    }
+    internal fun restoreRequestedHistory(context: Context, previous: RequestedHistory) {
+        val store = prefs(context)
+        if (!store.getBoolean(KEY_REQUESTED, false)) return
+        store.edit().apply {
+            if (previous.present) putBoolean(KEY_REQUESTED, previous.value) else remove(KEY_REQUESTED)
+        }.apply()
+    }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 

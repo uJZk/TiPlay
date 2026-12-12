@@ -6,8 +6,31 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.Base64
 import java.nio.ByteBuffer
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
+import java.nio.file.DirectoryIteratorException
+import java.nio.file.attribute.BasicFileAttributes
+import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+
+enum class RetainedCaptureClearResult { CLEARED, ACTIVE, UNAVAILABLE }
+
+/** Per-call filesystem seam; production never replaces global filesystem behavior. */
+internal interface RetainedCaptureFileAccess {
+    fun attributes(path: Path): BasicFileAttributes
+    fun entries(directory: Path): List<Path>
+    fun deleteIfExists(path: Path): Boolean
+}
+
+private object NioRetainedCaptureFileAccess : RetainedCaptureFileAccess {
+    override fun attributes(path: Path): BasicFileAttributes =
+        Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+    override fun entries(directory: Path): List<Path> = Files.newDirectoryStream(directory).use { it.toList() }
+    override fun deleteIfExists(path: Path): Boolean = Files.deleteIfExists(path)
+}
 
 /** Opt-in, lossless application I/O capture. No sampling, redaction, queue or rotation.
  * Writes apply disk backpressure. Android/kernel Bluetooth and USB bus packets are outside this API.
@@ -124,9 +147,16 @@ object RawTraffic {
         closeWriter()
         val target = file
         check(target == null || !target.exists() || target.delete()) { "Could not clear raw capture" }
-        if (compressed) target?.parentFile?.listFiles()?.filter {
-            it.isFile && ((it.name.startsWith("raw-traffic-") && it.name.endsWith(".tsv.zst")) || it.name == "raw-traffic.tsv")
-        }?.forEach { check(it.delete()) { "Could not clear retained capture" } }
+        if (compressed) target?.parentFile?.let { directory ->
+            // A failed directory scan is not evidence that no retained captures exist.
+            if (directory.exists()) {
+                check(directory.isDirectory) { "Could not inspect retained captures" }
+                val entries = checkNotNull(directory.listFiles()) { "Could not inspect retained captures" }
+                entries.filter {
+                    it.isFile && ((it.name.startsWith("raw-traffic-") && it.name.endsWith(".tsv.zst")) || it.name == "raw-traffic.tsv")
+                }.forEach { check(it.delete()) { "Could not clear retained capture" } }
+            }
+        }
         compressedBytes = 0
         failures = 0; lastFailure = "none"
         lastFailureText = ""; firstFailureEpochMillis = 0; lastFailureEpochMillis = 0
@@ -135,6 +165,69 @@ object RawTraffic {
         metadataSession = null
         if (enabled) startSession()
     }
+
+    /** Explicitly clear app-owned retained captures only while no capture is running. */
+    fun clearRetainedIfDisabled(directory: File): RetainedCaptureClearResult =
+        clearRetainedIfDisabled(directory, NioRetainedCaptureFileAccess)
+
+    /** Injection is per call so tests cannot alter filesystem behavior for other workers. */
+    internal fun clearRetainedIfDisabled(directory: File, access: RetainedCaptureFileAccess): RetainedCaptureClearResult =
+        synchronized(lock) {
+            if (enabled) return@synchronized RetainedCaptureClearResult.ACTIVE
+            val configured = file ?: return@synchronized RetainedCaptureClearResult.UNAVAILABLE
+            try {
+                if (!isRetainedCaptureName(configured.name) ||
+                    configured.parentFile?.canonicalFile != directory.canonicalFile)
+                    return@synchronized RetainedCaptureClearResult.UNAVAILABLE
+                val directoryPath = directory.toPath()
+                val directoryAttributes = attributesOrAbsent(directoryPath, access)
+                if (directoryAttributes != null && (!directoryAttributes.isDirectory || directoryAttributes.isSymbolicLink))
+                    return@synchronized RetainedCaptureClearResult.UNAVAILABLE
+                val targets = linkedSetOf<Path>()
+                if (directoryAttributes != null) {
+                    val configuredPath = configured.toPath()
+                    val configuredAttributes = attributesOrAbsent(configuredPath, access)
+                    if (configuredAttributes != null) {
+                        if (!configuredAttributes.isRegularFile || configuredAttributes.isSymbolicLink)
+                            return@synchronized RetainedCaptureClearResult.UNAVAILABLE
+                        targets.add(configuredPath)
+                    }
+                    for (entry in access.entries(directoryPath)) {
+                        if (!isRetainedCaptureName(entry.fileName.toString())) continue
+                        val attributes = attributesOrAbsent(entry, access) ?: continue
+                        if (!attributes.isRegularFile || attributes.isSymbolicLink)
+                            return@synchronized RetainedCaptureClearResult.UNAVAILABLE
+                        targets.add(entry)
+                    }
+                }
+                // Preflight all matching entries before any destructive operation. A later
+                // delete error may be partial and is never reported as successful.
+                metadataSession?.retire()
+                closeWriter()
+                targets.forEach { access.deleteIfExists(it) }
+                compressedBytes = 0
+                failures = 0; lastFailure = "none"
+                lastFailureText = ""; firstFailureEpochMillis = 0; lastFailureEpochMillis = 0
+                failedByteAttempts = 0; lastFailureChannel = "none"; needsBoundaryCheck = true
+                timing = RawCaptureTiming()
+                metadataSession = null
+                RetainedCaptureClearResult.CLEARED
+            } catch (_: IOException) {
+                RetainedCaptureClearResult.UNAVAILABLE
+            } catch (_: DirectoryIteratorException) {
+                RetainedCaptureClearResult.UNAVAILABLE
+            } catch (_: SecurityException) {
+                RetainedCaptureClearResult.UNAVAILABLE
+            } catch (_: UnsupportedOperationException) {
+                RetainedCaptureClearResult.UNAVAILABLE
+            }
+        }
+
+    private fun attributesOrAbsent(path: Path, access: RetainedCaptureFileAccess): BasicFileAttributes? =
+        try { access.attributes(path) } catch (_: NoSuchFileException) { null }
+
+    private fun isRetainedCaptureName(name: String) =
+        (name.startsWith("raw-traffic-") && name.endsWith(".tsv.zst")) || name == "raw-traffic.tsv"
 
     fun record(channel: String, bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset) {
         recordReferenced(channel, bytes, offset, length)

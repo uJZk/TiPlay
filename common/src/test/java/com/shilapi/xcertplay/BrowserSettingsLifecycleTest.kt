@@ -26,12 +26,10 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
 import org.robolectric.annotation.LooperMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [29], shadows = [HotspotExtraAddressSettingsTest.HotspotProbe::class, BrowserSettingsLifecycleTest.Reader::class])
+@Config(sdk = [29], shadows = [HotspotExtraAddressSettingsTest.HotspotProbe::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class BrowserSettingsLifecycleTest {
     private lateinit var activity: Activity
@@ -47,12 +45,20 @@ class BrowserSettingsLifecycleTest {
         Reader.result = LocalHotspotSettings.Credentials("Device hotspot", "password123")
         Reader.gate = null
         Reader.reads = 0
+        Reader.requests.clear()
+        Reader.entered = CountDownLatch(1)
     }
 
     @After fun tearDown() {
         Reader.gate?.countDown()
-        parent.removeAllViews()
+        // Detach the helper's parent so it cancels its callback before draining work.
+        activity.setContentView(LinearLayout(activity))
+        assertTrue(LocalHotspotAutofill.awaitProbesForTest())
+        shadowOf(Looper.getMainLooper()).idle()
         activity.finish()
+        Reader.gate = null
+        Reader.result = null
+        Reader.requests.clear()
     }
 
     @Test fun addressAndBrowserLinkProbeWhenRefreshedInsideAnAttachedPage() {
@@ -90,7 +96,8 @@ class BrowserSettingsLifecycleTest {
         val password = EditText(activity)
         parent.addView(ssid)
         parent.addView(password)
-        val controls = LocalHotspotAutofill.attach(parent, ssid, password, showHint = false)
+        val controls = LocalHotspotNativeAutofill.attach(parent, ssid, password, showHint = false,
+            reader = { context, explicit -> Reader.read(context, explicit) })
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(LocalHotspotAutofill.awaitProbesForTest())
         assertEquals(0, Reader.reads)
@@ -99,6 +106,7 @@ class BrowserSettingsLifecycleTest {
         assertTrue(LocalHotspotAutofill.awaitProbesForTest())
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(1, Reader.reads)
+        assertEquals(listOf(true), Reader.requests.toList())
         assertEquals("Device hotspot", ssid.text.toString())
         assertEquals("password123", password.text.toString())
     }
@@ -108,11 +116,13 @@ class BrowserSettingsLifecycleTest {
         val password = EditText(activity).apply { setText("savedpass") }
         parent.addView(ssid)
         parent.addView(password)
-        val controls = LocalHotspotAutofill.attach(parent, ssid, password, showHint = false)
+        val controls = LocalHotspotNativeAutofill.attach(parent, ssid, password, showHint = false,
+            reader = { context, explicit -> Reader.read(context, explicit) })
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(LocalHotspotAutofill.awaitProbesForTest())
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Saved name", ssid.text.toString())
+        assertEquals(listOf(false), Reader.requests.toList())
         val button = controls.getChildAt(0) as Button
         val status = controls.getChildAt(1) as TextView
         assertEquals(View.GONE, status.visibility)
@@ -126,17 +136,29 @@ class BrowserSettingsLifecycleTest {
         assertTrue(LocalHotspotAutofill.awaitProbesForTest())
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(button.isEnabled)
+        assertEquals(listOf(false, true), Reader.requests.toList())
         assertEquals("Typed while reading", ssid.text.toString())
         assertEquals("password123", password.text.toString())
         assertEquals(activity.getString(R.string.settings_hotspot_read_success), status.text.toString())
         assertEquals(View.VISIBLE, status.visibility)
+
+        Reader.gate = CountDownLatch(1)
+        Reader.entered = CountDownLatch(1)
+        button.performClick()
+        assertTrue(Reader.entered.await(3, TimeUnit.SECONDS))
+        password.setText("Typed while reading")
+        Reader.gate!!.countDown()
+        assertTrue(LocalHotspotAutofill.awaitProbesForTest())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Device hotspot", ssid.text.toString())
+        assertEquals("Typed while reading", password.text.toString())
 
         Reader.result = LocalHotspotSettings.Credentials("Partial hotspot", null)
         button.performClick()
         assertTrue(LocalHotspotAutofill.awaitProbesForTest())
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Partial hotspot", ssid.text.toString())
-        assertEquals("password123", password.text.toString())
+        assertEquals("Typed while reading", password.text.toString())
         assertEquals(activity.getString(R.string.settings_hotspot_read_partial), status.text.toString())
 
         Reader.result = null
@@ -145,6 +167,31 @@ class BrowserSettingsLifecycleTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(button.isEnabled)
         assertEquals(activity.getString(R.string.settings_hotspot_read_unavailable), status.text.toString())
+    }
+
+    @Test fun detachedHotspotFieldsIgnorePendingReadResult() {
+        HotspotExtraAddressSettings.saveMethod(activity, HotspotAddressMethod.ROOT)
+        val ssid = EditText(activity).apply { setText("local-name") }
+        val password = EditText(activity).apply { setText("local-pass") }
+        parent.addView(ssid)
+        parent.addView(password)
+        val controls = LocalHotspotNativeAutofill.attach(parent, ssid, password, showHint = false,
+            reader = { context, explicit -> Reader.read(context, explicit) })
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(LocalHotspotAutofill.awaitProbesForTest())
+        val gate = CountDownLatch(1)
+        Reader.gate = gate
+        Reader.entered = CountDownLatch(1)
+        try {
+            (controls.getChildAt(0) as Button).performClick()
+            assertTrue(Reader.entered.await(3, TimeUnit.SECONDS))
+            activity.setContentView(LinearLayout(activity))
+            gate.countDown()
+            assertTrue(LocalHotspotAutofill.awaitProbesForTest())
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("local-name", ssid.text.toString())
+            assertEquals("local-pass", password.text.toString())
+        } finally { gate.countDown() }
     }
 
     private fun finishAddressProbes() {
@@ -159,18 +206,18 @@ class BrowserSettingsLifecycleTest {
         else -> emptyList()
     }
 
-    @Implements(LocalHotspotSettings::class, isInAndroidSdk = false)
-    internal class Reader {
-        @Implementation fun readExplicit(context: Context): LocalHotspotSettings.Credentials? = read(context)
-        @Implementation fun read(context: Context): LocalHotspotSettings.Credentials? {
+    internal object Reader {
+        fun read(context: Context, explicit: Boolean): LocalHotspotSettings.Credentials? {
+            requests.add(explicit)
             reads++
+            entered.countDown()
             gate?.await(3, TimeUnit.SECONDS)
             return result
         }
-        companion object {
-            @Volatile var gate: CountDownLatch? = null
-            @Volatile var result: LocalHotspotSettings.Credentials? = null
-            @Volatile var reads = 0
-        }
+        val requests = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+        @Volatile var gate: CountDownLatch? = null
+        @Volatile var entered = CountDownLatch(1)
+        @Volatile var result: LocalHotspotSettings.Credentials? = null
+        @Volatile var reads = 0
     }
 }

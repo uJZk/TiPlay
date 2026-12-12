@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_location_approximate">Se permite la ubicación aproximada. Permite la ubicación precisa si es necesario.</string>
+    <string name="onboarding_location_incomplete">El permiso de ubicación no se ha concedido por completo.</string>
+</resources>

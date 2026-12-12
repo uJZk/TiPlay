@@ -14,6 +14,22 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class BrowserCarPlaySettingsTest {
+    @Test fun unreadableUsbServiceRemainsUnknownForHintsButKeepsExistingHostFallback() {
+        val app = RuntimeEnvironment.getApplication()
+        val missing = object : android.content.ContextWrapper(app) {
+            override fun getSystemService(name: String): Any? =
+                if (name == android.content.Context.USB_SERVICE) null else super.getSystemService(name)
+        }
+        assertNull(BrowserCarPlaySettings.usbAttachedOrUnknown(missing))
+        assertFalse(BrowserCarPlaySettings.usbAttached(missing))
+        val denied = object : android.content.ContextWrapper(app) {
+            override fun getSystemService(name: String): Any? =
+                if (name == android.content.Context.USB_SERVICE) throw SecurityException() else super.getSystemService(name)
+        }
+        assertNull(BrowserCarPlaySettings.usbAttachedOrUnknown(denied))
+        assertFalse(BrowserCarPlaySettings.usbAttached(denied))
+    }
+
     @Test fun allModePrefersUsbAndReturnsToWirelessAfterUnplugWithoutChangingTheSavedChoice() {
         val app = RuntimeEnvironment.getApplication()
         BrowserCarPlaySettings.saveMode(app, BrowserCarPlaySettings.Mode.ALL)

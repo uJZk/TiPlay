@@ -1,0 +1,7 @@
+<resources>
+    <string name="settings_network_pending_invalid">Завершіть незбережені налаштування мережі, перш ніж змінювати цей параметр.</string>
+    <string name="settings_network_pending_conflict">Налаштування мережі змінено в іншому місці. Відкрийте застосунок знову та перевірте їх перед збереженням.</string>
+    <string name="settings_network_restored_review">Зміни мережі відновлено, але не збережено. Змініть налаштування цієї мережі, щоб підтвердити їх перед збереженням.</string>
+    <string name="settings_network_restored_selection">Деякі відновлені параметри підключення відрізнялися від збережених. Показано збережені параметри; перевірте їх.</string>
+    <string name="settings_network_password_review">Пароль у чернетці міг застаріти. Змініть пароль перед збереженням.</string>
+</resources>

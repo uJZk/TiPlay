@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_about_open_failed">無法開啟關於頁面，請重試。</string>
+</resources>

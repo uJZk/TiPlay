@@ -4,7 +4,7 @@
     <string name="settings_hint_car_bluetooth_disconnected">لم يتم اكتشاف اتصال صوت Bluetooth بالسيارة (A2DP/HFP). صل هاتف Android بالسيارة في إعدادات Bluetooth.</string>
     <string name="settings_hint_car_bluetooth_unknown">تعذر التأكد من اتصال Bluetooth بالسيارة. تحقق من إذن الأجهزة القريبة وإعدادات Bluetooth.</string>
     <string name="settings_hint_car_bluetooth_verify">جهاز صوت Bluetooth متصل. تأكد من أنه السيارة في الإعدادات.</string>
-    <string name="settings_debug_mode_description">تسجيل البيانات الكاملة. قد يتضمن معلومات خاصة.</string>
+    <string name="settings_debug_mode_description">تُسجل بيانات التصحيح دون تنقيح وقد تتضمن بيانات اعتماد ومحتوى خاصًا.</string>
     <string name="settings_hint_debug_enabled">وضع التصحيح مفعّل. قد يتأثر الأداء.</string>
     <string name="settings_capture_cleared">تم الإنهاء والمسح.</string>
     <string name="settings_hint_iphone_car_audio">تأكد من اتصال iPhone بصوت السيارة عبر Bluetooth. لم يعد TiPlay يستقبل صوت CarPlay أو يمرره.</string>
@@ -23,4 +23,8 @@
     <string name="settings_report_path_copied">تم نسخ المسار.</string>
     <string name="settings_report_open_folder_failed">تعذر فتح هذا المجلد.</string>
     <string name="settings_logs_storage_unavailable">تعذر إعداد التقرير. حرر مساحة تخزين أو أعد توصيل وحدة التخزين الخارجية، ثم حاول مجددًا.</string>
+    <string name="settings_report_cleanup_failed">تم حفظ التقرير، لكن تعذّر مسح بيانات التصحيح.</string>
+    <string name="settings_report_cancelled">تم الإلغاء.</string>
+    <string name="settings_report_saved_cancelled">تم حفظ التقرير. أُلغيت العملية وحالة التنظيف غير معروفة.</string>
+    <string name="settings_report_saved_incomplete">تم حفظ التقرير. حالة التنظيف غير معروفة.</string>
 </resources>

@@ -3,7 +3,7 @@
     <string name="settings_carplay_mode_all">全部（USB 优先）</string>
     <string name="settings_carplay_reconnect">重新连接 CarPlay</string>
     <string name="settings_carplay_disable">禁用 CarPlay</string>
-    <string name="settings_carplay_disable_description"></string>
+    <string name="settings_carplay_disable_description">停止 CarPlay 连接和重试。AirPlay 独立运行。</string>
     <string name="settings_carplay_disabled">CarPlay 已禁用</string>
     <string name="settings_carplay_ready">CarPlay 就绪</string>
     <string name="settings_carplay_searching">CarPlay 搜索中</string>
@@ -14,15 +14,19 @@
     <string name="settings_carplay_connecting_status">CarPlay 连接中</string>
     <string name="settings_carplay_recovering_status">CarPlay 重连中</string>
     <string name="settings_carplay_failed_status">CarPlay 连接失败</string>
-    <string name="settings_carplay_waiting_airplay_status">CarPlay 等待投屏结束</string>
+    <string name="settings_carplay_waiting_airplay_status">CarPlay 等待 AirPlay 结束</string>
     <string name="settings_carplay_stopping_status">CarPlay 断开中</string>
     <string name="settings_airplay_starting_status">AirPlay 启动中</string>
     <string name="settings_airplay_mirroring_status">AirPlay 镜像中</string>
     <string name="settings_airplay_playing_status">AirPlay 播放中</string>
     <string name="settings_airplay_photo_status">AirPlay 照片</string>
     <string name="settings_airplay_permission_status">AirPlay 待授权</string>
+    <string name="settings_airplay_audio_failed_status">AirPlay 音频不可用</string>
     <string name="settings_airplay_failed_status">AirPlay 失败</string>
+    <string name="settings_airplay_network_discovery_unavailable_status">AirPlay 网络发现暂不可用</string>
     <string name="settings_airplay_stopped_status">AirPlay 已停止</string>
     <string name="settings_airplay_loading_status">AirPlay 加载中</string>
     <string name="settings_airplay_paused_status">AirPlay 已暂停</string>
+    <string name="settings_carplay_enabled">CarPlay 已启用</string>
+    <string name="settings_airplay_enabled_status">AirPlay 已启用</string>
 </resources>

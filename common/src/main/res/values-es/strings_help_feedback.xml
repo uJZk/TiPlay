@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_help_open_failed">No se pudo abrir la ayuda. Inténtalo de nuevo.</string>
+</resources>

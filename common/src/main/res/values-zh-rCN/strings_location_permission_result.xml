@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_location_approximate">已允许大致位置；如有需要，请允许精确位置。</string>
+    <string name="onboarding_location_incomplete">定位权限尚未完全授予。</string>
+</resources>

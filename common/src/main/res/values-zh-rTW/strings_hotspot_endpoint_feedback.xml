@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_hotspot_endpoint_saved">設定已儲存。</string>
+    <string name="settings_hotspot_endpoint_partial_failure">部分變更可能已儲存，但連線狀態可能尚未更新。請檢查設定。</string>
+    <string name="settings_hotspot_endpoint_port_mismatch">已儲存連接埠與目前監聽連接埠不同。請選擇「儲存」以套用。</string>
+</resources>

@@ -1,0 +1,6 @@
+<resources>
+    <string name="settings_iphone_bluetooth_permission">Permite el acceso a dispositivos cercanos para elegir un iPhone.</string>
+    <string name="settings_iphone_bluetooth_enable">Activa Bluetooth para elegir un iPhone.</string>
+    <string name="settings_iphone_bluetooth_access_unavailable">No se puede acceder a Bluetooth. Revisa los permisos y ajustes.</string>
+    <string name="settings_iphone_bluetooth_not_paired">Este iPhone ya no está vinculado. Vuelve a vincularlo en los ajustes de Bluetooth.</string>
+</resources>

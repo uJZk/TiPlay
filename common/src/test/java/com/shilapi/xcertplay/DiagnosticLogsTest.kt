@@ -91,6 +91,29 @@ class DiagnosticLogsTest {
         assertFalse(com.shilapi.xcertplay.diagnostics.RawTraffic.enabled)
     }
 
+    @Test fun malformedCapturePreferenceDoesNotBlockInitializationOrRewriteOtherPreferences() {
+        val preferences = context.getSharedPreferences("xcertplay_airplay", 0)
+        val key = "diagnostic_capture_active"
+        val unrelatedKey = "unrelated-synthetic-setting"
+        try {
+            preferences.edit().putString(key, "invalid-type").putString(unrelatedKey, "keep").commit()
+
+            assertEquals(DiagnosticLogLevel.STANDARD, AirPlayPersistence.loadDiagnosticLogLevel(context))
+            DiagnosticLogs.initialize(context)
+            assertFalse(com.shilapi.xcertplay.diagnostics.RawTraffic.enabled)
+            assertEquals("invalid-type", preferences.getString(key, null))
+            assertEquals("keep", preferences.getString(unrelatedKey, null))
+
+            // Only an explicit user choice replaces the malformed diagnostic value.
+            AirPlayPersistence.saveDiagnosticLogLevel(context, DiagnosticLogLevel.DEBUG)
+            assertTrue(preferences.getBoolean(key, false))
+            assertTrue(com.shilapi.xcertplay.diagnostics.RawTraffic.enabled)
+            assertEquals("keep", preferences.getString(unrelatedKey, null))
+        } finally {
+            preferences.edit().remove(key).remove(unrelatedKey).commit()
+        }
+    }
+
     @Test fun fullDebugMessagesCompressImmediatelyWhileRollingMetadataRemainsRedacted() {
         AirPlayPersistence.saveDiagnosticLogLevel(context, DiagnosticLogLevel.DEBUG)
         DiagnosticLogs.append("phoneName=private-phone")

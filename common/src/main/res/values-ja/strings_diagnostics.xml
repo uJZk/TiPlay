@@ -4,7 +4,7 @@
     <string name="settings_hint_car_bluetooth_disconnected">車載 Bluetooth 音声接続（A2DP/HFP）が検出されません。Bluetooth 設定で Android を車に接続してください。</string>
     <string name="settings_hint_car_bluetooth_unknown">車載 Bluetooth 接続を確認できません。付近のデバイス権限と Bluetooth 設定を確認してください。</string>
     <string name="settings_hint_car_bluetooth_verify">Bluetooth 音声デバイスに接続中です。車であることを設定で確認してください。</string>
-    <string name="settings_debug_mode_description">全データを記録します。個人情報を含む場合があります。</string>
+    <string name="settings_debug_mode_description">デバッグデータは伏せずに記録され、認証情報やプライベートな内容が含まれる場合があります。</string>
     <string name="settings_hint_debug_enabled">デバッグモードがオンです。性能に影響する場合があります。</string>
     <string name="settings_capture_cleared">終了して記録を消去しました。</string>
     <string name="settings_hint_iphone_car_audio">iPhone が車載オーディオに Bluetooth 接続されていることを確認してください。TiPlay は CarPlay 音声の受信と転送を停止しています。</string>
@@ -23,4 +23,8 @@
     <string name="settings_report_path_copied">パスをコピーしました。</string>
     <string name="settings_report_open_folder_failed">このフォルダーを開けません。</string>
     <string name="settings_logs_storage_unavailable">レポートを準備できません。空き容量を増やすか外部ストレージを接続し直して、再試行してください。</string>
+    <string name="settings_report_cleanup_failed">レポートを保存しました。デバッグデータは消去できませんでした。</string>
+    <string name="settings_report_cancelled">キャンセルしました。</string>
+    <string name="settings_report_saved_cancelled">レポートを保存しました。操作がキャンセルされたため、消去状態は不明です。</string>
+    <string name="settings_report_saved_incomplete">レポートを保存しました。消去状態は不明です。</string>
 </resources>

@@ -4,11 +4,15 @@ import android.app.Activity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.RadioButton
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import org.junit.Rule
 import com.shilapi.xcertplay.host.R
 import org.junit.Assert.*
 import org.junit.Test
@@ -20,31 +24,38 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], qualifiers = "en-w320dp-h480dp")
 class BrowserSpacingTest {
+    @get:Rule val compose = createEmptyComposeRule()
     @Test fun advancedGroupsHaveSpaceAndDescriptionsStayWithTheirControlsAfterOptOut() {
-        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val controller = Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup()
         val activity = controller.get()
         activity.setTheme(R.style.Theme_TiPlayNative)
         val page = BrowserAdvancedPage(activity, {}, {}, {})
         activity.setContentView(page.view)
+        val audioLabel = activity.getString(R.string.settings_disable_carplay_audio)
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(androidx.compose.ui.test.hasText(audioLabel)).fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodes(androidx.compose.ui.test.hasText(activity.getString(R.string.right_hand_drive)))
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
         layout(page.view, activity)
         val toggles = views(page.view).filterIsInstance<Switch>().toList()
         for (control in toggles) {
             val group = control.parent as LinearLayout
             if (group.childCount > 1) assertEquals(dp(activity, 4), group.getChildAt(1).top - control.bottom)
         }
-        val first = toggles.first().parent as View
-        val second = toggles[1].parent as View
-        assertEquals(dp(activity, 8), second.top - first.bottom)
-        val location = toggles.single { it.text == activity.getString(R.string.settings_browser_location_disable) }
-        location.isChecked = true
+        val audio = org.robolectric.util.ReflectionHelpers.getField<A2uiBooleanSettingView>(page, "audioControl").view
+        val rightHandDrive = org.robolectric.util.ReflectionHelpers
+            .getField<A2uiBooleanSettingView>(page, "rightHandDriveControl").view
+        assertSame(audio.parent, rightHandDrive.parent)
+        assertEquals(dp(activity, 8), rightHandDrive.top - audio.bottom)
+        com.shilapi.xcertplay.location.BrowserLocationSettings.setDisabled(activity, true)
         page.refresh()
         layout(page.view, activity)
         assertFalse(views(page.view).filterIsInstance<TextView>().any {
             it.text == activity.getString(R.string.settings_browser_location_permission_reason)
         })
-        val report = views(page.view).filterIsInstance<Button>().single {
-            it.text == activity.getString(R.string.settings_view_logs)
-        }
+        val report = org.robolectric.util.ReflectionHelpers
+            .getField<A2uiDiagnosticReportActionView>(page, "reportControl").view
         val parent = report.parent as ViewGroup
         val previous = (0 until parent.indexOfChild(report)).map(parent::getChildAt).last { it.visibility != View.GONE }
         assertEquals(dp(activity, 8), report.top - previous.bottom)
@@ -52,7 +63,7 @@ class BrowserSpacingTest {
     }
 
     @Test fun allProductPagesUseSameEdgesAndButtonsFitNarrowLargeText() {
-        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val controller = Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup()
         val activity = controller.get()
         activity.setTheme(R.style.Theme_TiPlayNative)
         activity.resources.configuration.fontScale = 1.5f
@@ -63,35 +74,84 @@ class BrowserSpacingTest {
         val about = BrowserAboutPage.build(activity, "test") {}
         for (page in listOf(main.view, advanced.view, about)) {
             activity.setContentView(page)
+            if (page === main.view) compose.waitUntil(5_000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                compose.onAllNodes(hasTestTag("carplay-mode-button")).fetchSemanticsNodes().size == 1 &&
+                    compose.onAllNodes(hasTestTag("network-source-LOCAL")).fetchSemanticsNodes().size == 1 &&
+                    compose.onAllNodes(hasTestTag("network-source-LAN")).fetchSemanticsNodes().size == 1 &&
+                    compose.onAllNodes(hasTestTag("network-ssid")).fetchSemanticsNodes().size == 1
+            }
             layout(page, activity)
             val content = (page as ScrollView).getChildAt(0)
             assertEquals(dp(activity, 16), content.paddingLeft)
             assertEquals(dp(activity, 16), content.paddingRight)
+            if (page === main.view) {
+                compose.waitForIdle()
+                val local = compose.onNodeWithTag("network-source-LOCAL").fetchSemanticsNode().boundsInRoot
+                val lan = compose.onNodeWithTag("network-source-LAN").fetchSemanticsNode().boundsInRoot
+                val mode = compose.onNodeWithTag("carplay-mode-button").fetchSemanticsNode()
+                assertEquals(androidx.compose.ui.semantics.Role.Button,
+                    mode.config[androidx.compose.ui.semantics.SemanticsProperties.Role])
+                assertTrue("Mode needs a 48dp touch target", mode.size.height >= dp(activity, 48))
+                assertTrue("Mode must fit the content width", mode.size.width <= content.width - content.paddingLeft - content.paddingRight)
+                val textNodes = compose.onAllNodes(androidx.compose.ui.test.hasText(
+                    activity.getString(R.string.settings_browser_carplay_connection_mode), substring = true),
+                    useUnmergedTree = true).fetchSemanticsNodes()
+                val text = textNodes.single { it.config.contains(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) }
+                val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                val readLayouts = requireNotNull(text.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action)
+                assertTrue(readLayouts(layouts))
+                assertTrue("Mode label should have a text layout", layouts.isNotEmpty())
+                // Robolectric's legacy ShadowPaint reports widths by character count,
+                // while Compose lays the paragraph out at maxWidth. didOverflowWidth
+                // compares those two boxes and can be true even when all glyphs fit.
+                // Check actual line bounds, ellipsis, and full text coverage instead.
+                val textBounds = text.boundsInRoot
+                val buttonBounds = mode.boundsInRoot
+                assertTrue("Mode text must remain within its button", textBounds.left >= buttonBounds.left &&
+                    textBounds.right <= buttonBounds.right && textBounds.top >= buttonBounds.top &&
+                    textBounds.bottom <= buttonBounds.bottom)
+                for (layout in layouts) {
+                    assertFalse("Mode label height must not overflow", layout.didOverflowHeight)
+                    assertTrue("Mode label must have at least one line", layout.lineCount > 0)
+                    for (line in 0 until layout.lineCount) {
+                        assertFalse("Mode label must not be ellipsized", layout.isLineEllipsized(line))
+                        assertTrue("Mode line starts outside its text box", layout.getLineLeft(line) >= -0.5f)
+                        assertTrue("Mode line extends outside its text box", layout.getLineRight(line) <= layout.size.width + 0.5f)
+                    }
+                    assertEquals("Mode label must retain every character", layout.layoutInput.text.length,
+                        layout.getLineEnd(layout.lineCount - 1))
+                }
+                assertTrue("Source choices must be vertically separated", lan.top >= local.bottom)
+                assertTrue("Local source needs a 48dp touch target", local.height >= dp(activity, 48))
+                assertTrue("LAN source needs a 48dp touch target", lan.height >= dp(activity, 48))
+            }
             for (button in views(page).filterIsInstance<Button>().filter { it.isShown }) {
                 assertTrue(button.text.toString(), button.height >= dp(activity, 48))
                 assertFalse(button.text.toString(), button.layout.getEllipsisCount(button.layout.lineCount - 1) > 0)
                 assertTrue(button.text.toString(), button.width <= content.width - content.paddingLeft - content.paddingRight)
             }
         }
-        val radios = views(main.view).filterIsInstance<RadioButton>().toList()
-        assertEquals(LinearLayout.VERTICAL, (radios.first().parent as LinearLayout).orientation)
         main.dispose()
         controller.pause().stop().destroy()
     }
 
     @Test fun setupConnectionHasNoGapFromEmptyStatusOrMethodGroups() {
-        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val controller = Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup()
         val activity = controller.get()
         val page = BrowserMainSettingsMenu(activity, BrowserConnectionDraft.load(activity), {}, {}, {}, setupOnly = true)
         activity.setContentView(page.view)
-        layout(page.view, activity)
-        val mode = views(page.view).filterIsInstance<Button>().single {
-            it.text.startsWith(activity.getString(R.string.settings_browser_carplay_connection_mode))
+        compose.waitUntil(5_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodes(hasTestTag("carplay-mode-button")).fetchSemanticsNodes().size == 1
         }
-        assertEquals(0, mode.top)
+        layout(page.view, activity)
+        val modeContainer = org.robolectric.util.ReflectionHelpers
+            .getField<A2uiCarPlayModeView>(page, "connectionMode").view
+        assertEquals(0, modeContainer.top)
         page.refresh()
         layout(page.view, activity)
-        assertEquals(0, mode.top)
+        assertEquals(0, modeContainer.top)
         page.dispose()
         controller.pause().stop().destroy()
     }

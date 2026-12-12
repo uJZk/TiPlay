@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_network_android_hotspot">Android のホットスポット</string>
+    <string name="settings_network_wifi_name">Wi-Fi 名</string>
+    <string name="settings_network_wifi_password">Wi-Fi パスワード</string>
+    <string name="settings_network_android_hotspot_name_required">Android のホットスポット名を入力してください。</string>
+    <string name="settings_network_wifi_name_required">Wi-Fi 名を入力してください。</string>
+    <string name="settings_network_wifi_name_too_long">Wi-Fi 名は32バイト以内にしてください。</string>
+    <string name="settings_network_wifi_password_length">Wi-Fi のパスワードは8～63文字で入力してください。</string>
+</resources>

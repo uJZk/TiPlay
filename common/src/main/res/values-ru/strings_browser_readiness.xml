@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_browser_connected">Браузер подключён</string>
+    <string name="settings_browser_video_probing">Браузер подключён, проверка видео</string>
+    <string name="settings_browser_video_unsupported">Браузер подключён, видео CarPlay недоступно</string>
+    <string name="settings_airplay_mirror_codec_unavailable">Браузер подключён; повтор экрана AirPlay недоступен.</string>
+</resources>

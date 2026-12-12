@@ -217,7 +217,7 @@ async function main() {
     const streamsAtPortal = phone.videoCount;
     phone.requestPortal();
     await page.waitForSelector('#panel:not([hidden])');
-    check(await page.textContent('#connect') === 'Return to CarPlay', 'TiPlay icon returns to the portal');
+    check(await page.textContent('#connect') === 'Return to screen', 'TiPlay icon returns to the portal');
     check(await page.locator('#stats-toggle').isHidden(), 'technical controls are collapsed by default');
     await page.click('#diagnostics > summary');
     check(await page.isVisible('#connection-details'), 'connection details are available on demand');
@@ -261,16 +261,16 @@ async function main() {
     await page.route('**/rtc/pair/**', route => route.abort());
     phone.dropVideo();
     await page.waitForSelector('#reconnect:not([hidden])');
-    check(await page.textContent('#reconnect-settings') === 'Setting', 'the reconnect action is Setting');
+    check(await page.textContent('#reconnect-settings') === 'Settings', 'the reconnect action is Settings');
     await page.click('#reconnect-settings');
     await page.waitForSelector('#panel:not([hidden])');
-    check((await stats(page)).page.link.phase !== 'ready', 'Setting returns to the pairing portal without stopping the current reconnect');
+    check((await stats(page)).page.link.phase !== 'ready', 'Settings returns to the pairing portal without stopping the current reconnect');
     check(await page.locator('#reconnect').isHidden() && await page.locator('#disconnect').isVisible(),
       'the portal remains usable while the reconnect continues');
     check(await page.locator('#code').isDisabled() && await page.locator('#host').isDisabled(),
       'the portal preserves the active connection parameters');
     const streamsBeforeResume = phone.videoCount;
-    check(await page.textContent('#connect') === 'Return to CarPlay', 'the portal can resume the active reconnect');
+    check(await page.textContent('#connect') === 'Return to screen', 'the portal can resume the active reconnect');
     await page.click('#connect');
     await page.waitForSelector('#reconnect:not([hidden])');
     check(phone.videoCount === streamsBeforeResume, 'resuming from the portal does not replace the reconnect session');

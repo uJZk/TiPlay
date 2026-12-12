@@ -21,8 +21,12 @@
     <string name="settings_airplay_playing_status">AirPlay: воспроизведение</string>
     <string name="settings_airplay_photo_status">AirPlay: фото</string>
     <string name="settings_airplay_permission_status">AirPlay: нужно разрешение</string>
+    <string name="settings_airplay_audio_failed_status">Аудио AirPlay недоступно</string>
     <string name="settings_airplay_failed_status">AirPlay: сбой</string>
+    <string name="settings_airplay_network_discovery_unavailable_status">AirPlay: обнаружение в сети недоступно</string>
     <string name="settings_airplay_stopped_status">AirPlay: остановлен</string>
     <string name="settings_airplay_loading_status">AirPlay: загрузка</string>
     <string name="settings_airplay_paused_status">AirPlay: пауза</string>
+    <string name="settings_carplay_enabled">CarPlay включён</string>
+    <string name="settings_airplay_enabled_status">AirPlay включён</string>
 </resources>

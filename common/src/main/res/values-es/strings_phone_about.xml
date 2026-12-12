@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_phone_about_tagline">CarPlay y AirPlay en el navegador del coche.</string>
+    <string name="settings_phone_about_description">TiPlay utiliza un teléfono Android para recibir CarPlay de un iPhone y mostrarlo en el navegador del coche. También admite AirPlay.\n\nLas versiones públicas usan una identidad de accesorio experimental para CarPlay. La compatibilidad varía según el dispositivo. TiPlay no está certificado por Apple.</string>
+</resources>

@@ -16,4 +16,7 @@
     <string name="settings_hotspot_reading">ホットスポット情報を読み取り中…</string>
     <string name="settings_hotspot_read_success">ホットスポット情報を読み取りました。接続前に名前とパスワードを確認してください。</string>
     <string name="settings_hotspot_read_partial">ホットスポットの名前を読み取りました。パスワードは取得できないため、手動で入力してください。</string>
+    <string name="settings_hotspot_read_incomplete">ホットスポット情報をすべて読み取れなかったため、適用していません。手動で確認してください。</string>
+    <string name="settings_hotspot_read_changed">読み取り中に入力が変更されたため、適用していません。</string>
+    <string name="settings_hotspot_read_security_mismatch">ホットスポットにはパスワードが必要です。対応するセキュリティの種類を選んでから、もう一度お試しください。</string>
 </resources>

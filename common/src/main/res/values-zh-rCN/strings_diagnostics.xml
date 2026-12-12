@@ -4,7 +4,7 @@
     <string name="settings_hint_car_bluetooth_disconnected">未检测到 Android 与车载音频蓝牙连接（A2DP/HFP），请在蓝牙设置中将本机连接车机。</string>
     <string name="settings_hint_car_bluetooth_unknown">暂时无法确认车载蓝牙连接，请检查附近设备权限及蓝牙设置。</string>
     <string name="settings_hint_car_bluetooth_verify">已连接音频蓝牙设备，请在蓝牙设置中确认它是车机。</string>
-    <string name="settings_debug_mode_description">记录完整数据，可能包含隐私。</string>
+    <string name="settings_debug_mode_description">调试数据未经脱敏，可能包含凭据和私人内容。</string>
     <string name="settings_hint_debug_enabled">调试模式已打开，性能可能受到影响。</string>
     <string name="settings_capture_cleared">已结束并清理。</string>
     <string name="settings_hint_iphone_car_audio">请确保 iPhone 已通过蓝牙连接车载音频。TiPlay 不再接收和转发 CarPlay 音频。</string>
@@ -23,4 +23,8 @@
     <string name="settings_report_path_copied">路径已复制。</string>
     <string name="settings_report_open_folder_failed">无法打开此文件夹。</string>
     <string name="settings_logs_storage_unavailable">无法准备报告。请释放存储空间或重新连接外部存储后重试。</string>
+    <string name="settings_report_cleanup_failed">报告已保存，但无法清除调试数据。</string>
+    <string name="settings_report_cancelled">已取消。</string>
+    <string name="settings_report_saved_cancelled">报告已保存。操作已取消，清理状态未知。</string>
+    <string name="settings_report_saved_incomplete">报告已保存，清理状态未知。</string>
 </resources>

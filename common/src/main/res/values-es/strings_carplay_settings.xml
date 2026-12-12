@@ -16,4 +16,7 @@
     <string name="settings_hotspot_reading">Leyendo la información del punto de acceso…</string>
     <string name="settings_hotspot_read_success">Información del punto de acceso leída. Comprueba el nombre y la contraseña antes de conectar.</string>
     <string name="settings_hotspot_read_partial">Nombre del punto de acceso leído. La contraseña no está disponible; introdúcela manualmente.</string>
+    <string name="settings_hotspot_read_incomplete">No se pudo leer toda la información del punto de acceso. No se aplicó ningún cambio. Compruébala manualmente.</string>
+    <string name="settings_hotspot_read_changed">Los datos cambiaron durante la lectura. No se aplicó ningún cambio.</string>
+    <string name="settings_hotspot_read_security_mismatch">El punto de acceso requiere contraseña. Elige el tipo de seguridad correspondiente y vuelve a intentarlo.</string>
 </resources>

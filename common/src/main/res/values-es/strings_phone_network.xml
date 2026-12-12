@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_network_android_hotspot">Zona Wi-Fi de Android</string>
+    <string name="settings_network_wifi_name">Nombre de Wi-Fi</string>
+    <string name="settings_network_wifi_password">Contraseña de Wi-Fi</string>
+    <string name="settings_network_android_hotspot_name_required">Introduce el nombre de la zona Wi-Fi de Android.</string>
+    <string name="settings_network_wifi_name_required">Introduce el nombre de Wi-Fi.</string>
+    <string name="settings_network_wifi_name_too_long">El nombre de Wi-Fi no puede superar los 32 bytes.</string>
+    <string name="settings_network_wifi_password_length">La contraseña de Wi-Fi debe tener entre 8 y 63 caracteres.</string>
+</resources>

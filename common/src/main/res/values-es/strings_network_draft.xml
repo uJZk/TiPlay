@@ -1,0 +1,7 @@
+<resources>
+    <string name="settings_network_pending_invalid">Completa la configuración de red pendiente antes de cambiar esta opción.</string>
+    <string name="settings_network_pending_conflict">La configuración de red cambió en otro lugar. Vuelve a abrir la aplicación y revísala antes de guardar.</string>
+    <string name="settings_network_restored_review">Los cambios de red se restauraron, pero no se guardaron. Edita esta red para confirmarlos antes de guardar.</string>
+    <string name="settings_network_restored_selection">Algunas opciones de conexión restauradas eran distintas de las guardadas. Se muestran las opciones guardadas; revísalas.</string>
+    <string name="settings_network_password_review">La contraseña conservada puede estar desactualizada. Edítala antes de guardar.</string>
+</resources>

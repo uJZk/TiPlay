@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_browser_connected">Navegador conectado</string>
+    <string name="settings_browser_video_probing">Navegador conectado, comprobando vídeo</string>
+    <string name="settings_browser_video_unsupported">Navegador conectado, vídeo de CarPlay no disponible</string>
+    <string name="settings_airplay_mirror_codec_unavailable">Navegador conectado; la duplicación de AirPlay no está disponible.</string>
+</resources>

@@ -1,0 +1,4 @@
+<resources>
+    <string name="settings_wired_permission_launch_failed">無法開啟 USB 本機網路權限要求。請檢查權限清單後重試。</string>
+    <string name="settings_location_permission_launch_failed">無法開啟位置權限要求。請檢查權限清單後重試。</string>
+</resources>

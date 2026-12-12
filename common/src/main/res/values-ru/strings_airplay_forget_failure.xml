@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_airplay_devices_forget_failed">Не удалось полностью сбросить доверие AirPlay. Повторите попытку.</string>
+</resources>

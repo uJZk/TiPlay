@@ -1,0 +1,4 @@
+<resources>
+    <string name="settings_bluetooth_enabled">藍牙已開啟。</string>
+    <string name="settings_bluetooth_disabled">藍牙已關閉。</string>
+</resources>

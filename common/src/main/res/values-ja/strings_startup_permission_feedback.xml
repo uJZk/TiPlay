@@ -1,0 +1,4 @@
+<resources>
+    <string name="settings_wired_permission_launch_failed">USB ローカルネットワークの権限要求を開けませんでした。権限一覧を確認して再試行してください。</string>
+    <string name="settings_location_permission_launch_failed">位置情報の権限要求を開けませんでした。権限一覧を確認して再試行してください。</string>
+</resources>

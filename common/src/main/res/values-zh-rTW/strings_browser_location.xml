@@ -3,4 +3,7 @@
     <string name="settings_browser_location_disable">停用網頁定位</string>
     <string name="settings_browser_location_disable_description">改用 iPhone 自己的定位。</string>
     <string name="settings_browser_location_permission_reason">定位權限用於取得 Android 高精度 GPS 位置，比對網頁座標系，並在確認前提供導航定位。</string>
+    <string name="settings_wireless_location_permission_reason">舊版 Android 的無線連線可能需要位置權限。</string>
+    <string name="settings_browser_location_enabled_status">網頁定位已啟用</string>
+    <string name="settings_browser_location_disabled_status">網頁定位已停用</string>
 </resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_primary_runtime_ready">Разрешения времени выполнения предоставлены.</string>
+    <string name="onboarding_primary_runtime_missing">Не предоставлено разрешений времени выполнения: %1$d.</string>
+</resources>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="settings_network_pending_invalid">請先完成未儲存的網路設定，再變更此選項。</string>
+    <string name="settings_network_pending_conflict">網路設定已在其他位置變更。請重新開啟應用程式並檢查後再儲存。</string>
+    <string name="settings_network_restored_review">這些網路修改已還原但尚未儲存。請編輯此網路以確認後再儲存。</string>
+    <string name="settings_network_restored_selection">部分還原的連線選項與已儲存設定不同，現顯示已儲存選項，請檢查。</string>
+    <string name="settings_network_password_review">保留的密碼可能已過期，請編輯密碼後再儲存。</string>
+</resources>

@@ -85,18 +85,24 @@ import com.shilapi.xcertplay.setup.DiLinkGeneration
 import com.shilapi.xcertplay.setup.SetupGuide
 import com.shilapi.xcertplay.transport.EvChargingConnectors
 import com.shilapi.xcertplay.update.BackgroundUpdateScheduler
+import com.shilapi.xcertplay.update.InternetNetworkSelector
 import com.shilapi.xcertplay.update.UpdateApkExport
 import com.shilapi.xcertplay.update.UpdateAvailability
 import com.shilapi.xcertplay.update.UpdateCatalog
 import com.shilapi.xcertplay.update.UpdateChecksums
 import com.shilapi.xcertplay.update.UpdateClient
 import com.shilapi.xcertplay.update.UpdateRelease
-import com.shilapi.xcertplay.update.UpdateReleaseLookup
+import com.shilapi.xcertplay.update.UpdateCheck
+import com.shilapi.xcertplay.update.UpdateCheckResult
+import com.shilapi.xcertplay.update.UpdateCheckOutcome
+import com.shilapi.xcertplay.update.UpdateChannel
 import java.io.File
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
 internal enum class SettingsCategory {
@@ -246,10 +252,562 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
     private var adbCheckGeneration = 0
     private var adbStatus: TextView? = null
     private var availableUpdate: UpdateRelease? = null
+    private var updateSubscription: AutoCloseable? = null
+    private var updateRowHost: FrameLayout? = null
+    private var aboutDownloadProgress: A2uiDownloadProgressView? = null
+    internal var postAboutProgressSync: (View, Runnable) -> Unit = { view, task -> view.post(task) }
+    private class DownloadProgressOwner(
+        val generation: Int,
+        val channel: UpdateAvailability.ChannelSnapshot,
+        val release: UpdateRelease,
+        val installedVersion: String,
+        val attempt: com.shilapi.xcertplay.update.UpdateDownloadAttempt.Token,
+    ) {
+        override fun toString() = "Download progress owner (redacted)"
+    }
+    private var downloadProgressOwner: DownloadProgressOwner? = null
+    private var updateStatusControl: A2uiUpdateStatusView? = null
+    private var updateCheckFeedbackControl: A2uiUpdateFeedbackView? = null
+    private var updateChannelFeedbackControl: A2uiUpdateFeedbackView? = null
+    private var updateChannelStatusControl: A2uiUpdateStatusView? = null
+    private var aboutCheckGeneration: Int? = null
+    private var aboutCheckTrigger: UpdateCheckTrigger? = null
+    private var aboutCheckVisit: Long? = null
+    private var aboutCheckSnapshot: UpdateAvailability.ChannelSnapshot? = null
+    private var displayedChannelChecking = false
+    private var aboutChannelFeedbackHost: FrameLayout? = null
+    private var displayedChannelFeedback: CheckFeedback? = null
+    private var aboutStableManualFeedbackHost: FrameLayout? = null
+    private var displayedStableManualFeedback: CheckFeedback? = null
+    private var aboutUpdateHints: A2uiPageHintsView? = null
+    private var aboutVisitActive = false
+    private var aboutVisitEpoch = 0L
+    private enum class UpdateCheckTrigger { BUTTON, CHANNEL }
+    private data class CheckFeedback(
+        val generation: Int,
+        val channel: UpdateAvailability.ChannelSnapshot,
+        val trigger: UpdateCheckTrigger,
+        val owner: UpdateAvailability.RequestSnapshot,
+        val visit: Long,
+        val kind: UpdateCheckFeedback,
+        val release: UpdateRelease? = null,
+    )
+    private var updateCheckFeedback: CheckFeedback? = null
+    private var updateChannelControl: A2uiUpdateChannelView? = null
+    private var updateChannelSnapshot: UpdateAvailability.ChannelSnapshot? = null
+    // Updated synchronously at Activity lifecycle callbacks before processing old dialog events.
+    private var updateChannelHostResumed = false
+    private var updateCheckControl: A2uiUpdateCheckActionView? = null
+    internal var aboutViewportCheckReadyGate: ((() -> Unit) -> Unit) = { it() }
+    internal var aboutViewportHintReadyGate: ((() -> Unit) -> Unit) = { it() }
+    internal var aboutViewportRevealCount = 0
+        private set
+    private var aboutViewportTicket: AboutViewportTicket? = null
+    private var aboutViewportInputSerial = 0L
+    private var aboutViewportTouchActive = false
+    private var aboutCheckFeedbackLease: AboutCheckFeedbackLease? = null
+    /** A check click may reveal its own later failure only while this exact viewport is untouched. */
+    private inner class AboutCheckFeedbackLease(
+        val control: A2uiUpdateCheckActionView,
+        val scroll: android.widget.ScrollView,
+        val serial: Long,
+        val x: Int,
+        val y: Int,
+        val windowToken: android.os.IBinder,
+        val focus: View?,
+        val checkFocused: Boolean,
+    ) {
+        var posted = false
+        val observer = scroll.viewTreeObserver
+        var preDraw: android.view.ViewTreeObserver.OnPreDrawListener? = null
+        var preDrawExpiry: Runnable? = null
+        var clickExpiry: Runnable? = null
+        val focusListener = android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _, next ->
+            if (aboutCheckFeedbackLease === this && next !== focus) clearAboutCheckFeedbackLease()
+        }
+        fun close() {
+            preDrawExpiry?.let(scroll::removeCallbacks)
+            preDrawExpiry = null
+            clickExpiry?.let(scroll::removeCallbacks)
+            clickExpiry = null
+            if (observer.isAlive) {
+                observer.removeOnGlobalFocusChangeListener(focusListener)
+                preDraw?.let(observer::removeOnPreDrawListener)
+            }
+            preDraw = null
+        }
+    }
+
+    private fun clearAboutCheckFeedbackLease() {
+        val old = aboutCheckFeedbackLease
+        aboutCheckFeedbackLease = null
+        old?.close()
+    }
+
+    private fun cancelAboutViewport() { aboutViewportTicket?.close() }
+    private fun onAboutViewportScroll(scroll: android.widget.ScrollView) {
+        // ScrollView reports position changes synchronously, including A → B → A.
+        // A callback from a retired page must not cancel a newer page's ticket.
+        if (aboutViewportTicket?.scroll === scroll || aboutCheckFeedbackLease?.scroll === scroll) onAboutViewportInput()
+    }
+    private fun onAboutViewportInput() {
+        aboutViewportInputSerial++
+        clearAboutCheckFeedbackLease()
+        cancelAboutViewport()
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { aboutViewportTouchActive = true; onAboutViewportInput() }
+            android.view.MotionEvent.ACTION_MOVE, android.view.MotionEvent.ACTION_POINTER_DOWN -> onAboutViewportInput()
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                onAboutViewportInput(); aboutViewportTouchActive = false
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_SCROLL) onAboutViewportInput()
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    private fun aboutViewportCheckLayout(control: A2uiUpdateCheckActionView,
+        snapshot: A2uiUpdateCheckActionView.StableSnapshot) {
+        val ticket = aboutViewportTicket ?: return
+        if (ticket.control !== control) return
+        aboutViewportCheckReadyGate {
+            if (aboutViewportTicket === ticket) {
+                ticket.checkReady = snapshot
+                ticket.scroll.invalidate()
+            }
+        }
+    }
+
+    private fun aboutViewportHintLayout(hints: A2uiPageHintsView, revision: Long) {
+        val ticket = aboutViewportTicket ?: return
+        if (ticket.hints !== hints) return
+        aboutViewportHintReadyGate {
+            if (aboutViewportTicket === ticket) {
+                ticket.hintReady = revision
+                ticket.scroll.invalidate()
+            }
+        }
+    }
+
+    private fun isAboutDescendant(parent: View, child: View?): Boolean = child != null &&
+        generateSequence(child) { it.parent as? View }.any { it === parent }
+
+    /** Android's global visible rectangle is in root coordinates, not screen coordinates. */
+    private fun visibleBoundsInActivityWindow(view: View): android.graphics.RectF? {
+        val decor = window.decorView
+        val root = view.rootView
+        val token = decor.windowToken ?: return null
+        if (root !== decor.rootView || view.windowToken != token || root.windowToken != token) return null
+        val visible = android.graphics.Rect()
+        if (!view.getGlobalVisibleRect(visible)) return null
+        val rootInWindow = IntArray(2)
+        root.getLocationInWindow(rootInWindow)
+        visible.offset(rootInWindow[0], rootInWindow[1])
+        return android.graphics.RectF(visible)
+    }
+
+    private fun aboutViewportRect(scroll: android.widget.ScrollView): android.graphics.RectF? {
+        if (!scroll.isAttachedToWindow || !scroll.isShown) return null
+        val bounds = visibleBoundsInActivityWindow(scroll) ?: return null
+        val inWindow = IntArray(2)
+        scroll.getLocationInWindow(inWindow)
+        val padded = android.graphics.RectF((inWindow[0] + scroll.paddingLeft).toFloat(),
+            (inWindow[1] + scroll.paddingTop).toFloat(), (inWindow[0] + scroll.width - scroll.paddingRight).toFloat(),
+            (inWindow[1] + scroll.height - scroll.paddingBottom).toFloat())
+        return bounds.takeIf { it.intersect(padded) && it.width() > 0f && it.height() > 0f }
+    }
+
+    private fun containsRect(outer: android.graphics.RectF, inner: android.graphics.RectF): Boolean =
+        inner.width() > 0f && inner.height() > 0f && inner.left >= outer.left && inner.top >= outer.top &&
+            inner.right <= outer.right && inner.bottom <= outer.bottom
+
+    private fun captureAboutCheckFeedbackViewport(control: A2uiUpdateCheckActionView, value: Any): Any? {
+        clearAboutCheckFeedbackLease()
+        val old = value as? StableAboutOwner ?: return null
+        val next = control.stableOwner() as? StableAboutOwner ?: return null
+        if (updateCheckControl !== control || !sameStableSession(old, next) || !hasWindowFocus() ||
+            aboutViewportTouchActive || !control.view.isAttachedToWindow || !control.view.isShown) return null
+        val scroll = generateSequence(control.view.parent as? View) { it.parent as? View }
+            .filterIsInstance<android.widget.ScrollView>().firstOrNull() ?: return null
+        val windowToken = control.view.windowToken ?: return null
+        if (scroll.windowToken != windowToken || window.decorView.windowToken != windowToken) return null
+        val button = control.stableButtonBounds()?.second ?: return null
+        val viewport = aboutViewportRect(scroll) ?: return null
+        val visibleButton = android.graphics.RectF(button)
+        if (!visibleButton.intersect(viewport) || visibleButton.width() <= 0f || visibleButton.height() <= 0f ||
+            !aboutViewportUnclipped(control, scroll, button)) return null
+        val lease = AboutCheckFeedbackLease(control, scroll, aboutViewportInputSerial, scroll.scrollX,
+            scroll.scrollY, windowToken, currentFocus, control.hasFocus())
+        if (!lease.observer.isAlive) return null
+        lease.observer.addOnGlobalFocusChangeListener(lease.focusListener)
+        aboutCheckFeedbackLease = lease
+        // A very late SDK result can still render its error, but must not move an
+        // otherwise idle page indefinitely after the original click.
+        val expiry = Runnable { if (aboutCheckFeedbackLease === lease) clearAboutCheckFeedbackLease() }
+        lease.clickExpiry = expiry
+        if (!scroll.postDelayed(expiry, 30_000L)) { clearAboutCheckFeedbackLease(); return null }
+        return lease
+    }
+
+    private fun revealAboutCheckFeedback(control: A2uiUpdateCheckActionView, receipt: Any, value: Any) {
+        val lease = value as? AboutCheckFeedbackLease ?: return
+        if (aboutCheckFeedbackLease !== lease || lease.control !== control || lease.posted) return
+        lease.posted = true
+        // Wait until the newly inserted feedback and its ScrollView have both been laid out.
+        fun attempt() {
+            try {
+                if (aboutCheckFeedbackLease !== lease || updateCheckControl !== control ||
+                    aboutViewportInputSerial != lease.serial || aboutViewportTouchActive || !hasWindowFocus() ||
+                    page != "about" || !aboutVisitActive || !updateChannelHostResumed || aboutChannelDialogOpen ||
+                    isFinishing || isDestroyed || currentFocus !== lease.focus || control.hasFocus() != lease.checkFocused ||
+                    !lease.scroll.isAttachedToWindow || !lease.scroll.isShown ||
+                !isAboutDescendant(lease.scroll, control.view) ||
+                    lease.scroll.scrollX != lease.x || lease.scroll.scrollY != lease.y ||
+                    !control.view.isAttachedToWindow || !control.view.isShown ||
+                    control.view.windowToken != lease.windowToken || lease.scroll.windowToken != lease.windowToken ||
+                    window.decorView.windowToken != lease.windowToken) return
+                val error = control.stableCheckFailureBounds(receipt) ?: return
+                val measured = control.stableButtonBounds() ?: return
+                val button = measured.second
+                val viewport = aboutViewportRect(lease.scroll) ?: return
+                val both = android.graphics.RectF(button).apply { union(error) }
+                // Prefer keeping trigger and message together; on very small viewports
+                // show the message itself so that it is not left entirely off screen.
+                val target = if (both.height() <= viewport.height()) both else android.graphics.RectF(error)
+                if (target.height() > viewport.height()) target.bottom = target.top + viewport.height()
+                if (target.width() > viewport.width() ||
+                    target.left < viewport.left || target.right > viewport.right ||
+                    !aboutViewportUnclipped(control, lease.scroll, target)) return
+                val delta = when {
+                    target.top < viewport.top -> kotlin.math.floor(target.top - viewport.top).toInt()
+                    target.bottom > viewport.bottom -> kotlin.math.ceil(target.bottom - viewport.bottom).toInt()
+                    else -> 0
+                }
+                val child = lease.scroll.getChildAt(0) ?: return
+                val maxScroll = (child.bottom - lease.scroll.height + lease.scroll.paddingBottom).coerceAtLeast(0)
+                if (delta == 0 || lease.scroll.scrollY + delta !in 0..maxScroll) return
+                // Retire first: a synchronous scroll callback must never reuse this click.
+                clearAboutCheckFeedbackLease()
+                lease.scroll.scrollBy(0, delta)
+            } finally {
+                if (aboutCheckFeedbackLease === lease) clearAboutCheckFeedbackLease()
+            }
+        }
+        if (!lease.observer.isAlive) { clearAboutCheckFeedbackLease(); return }
+        val listener = android.view.ViewTreeObserver.OnPreDrawListener { attempt(); true }
+        lease.preDraw = listener
+        lease.observer.addOnPreDrawListener(listener)
+        val expiry = Runnable { if (aboutCheckFeedbackLease === lease) clearAboutCheckFeedbackLease() }
+        lease.preDrawExpiry = expiry
+        lease.scroll.postDelayed(expiry, 1_000L)
+        lease.scroll.invalidate()
+    }
+
+    private fun aboutViewportUnclipped(control: A2uiUpdateCheckActionView,
+        scroll: android.widget.ScrollView, button: android.graphics.RectF): Boolean {
+        var child: View = control.composeView
+        while (child !== scroll) {
+            val parent = child.parent as? android.view.ViewGroup ?: return false
+            if (parent !== scroll && parent.clipChildren) {
+                val location = IntArray(2)
+                parent.getLocationInWindow(location)
+                val left = location[0] + if (parent.clipToPadding) parent.paddingLeft else 0
+                val top = location[1] + if (parent.clipToPadding) parent.paddingTop else 0
+                val right = location[0] + parent.width - if (parent.clipToPadding) parent.paddingRight else 0
+                val bottom = location[1] + parent.height - if (parent.clipToPadding) parent.paddingBottom else 0
+                if (!containsRect(android.graphics.RectF(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat()), button)) return false
+            }
+            child = parent
+        }
+        return true
+    }
+
+    private fun captureAboutViewport(): AboutViewportTicket? {
+        cancelAboutViewport()
+        if (aboutViewportTouchActive || !hasWindowFocus() || !updateChannelHostResumed || aboutChannelDialogOpen) return null
+        val control = updateCheckControl ?: return null
+        val hints = aboutUpdateHints ?: return null
+        if (!control.isStableMode() || !control.hasFocus() || !control.composeView.hasFocus() ||
+            !isAboutDescendant(control.composeView, currentFocus)) return null
+        val scroll = generateSequence(control.view.parent as? View) { it.parent as? View }
+            .filterIsInstance<android.widget.ScrollView>().firstOrNull() ?: return null
+        val button = control.stableButtonBounds()?.second ?: return null
+        val viewport = aboutViewportRect(scroll) ?: return null
+        if (!containsRect(viewport, button) || !aboutViewportUnclipped(control, scroll, button)) return null
+        val visible = visibleBoundsInActivityWindow(control.composeView) ?: return null
+        if (!containsRect(visible, button)) return null
+        return AboutViewportTicket(control, hints, scroll, aboutViewportInputSerial).also {
+            aboutViewportTicket = it
+            it.install()
+        }
+    }
+
+    private inner class AboutViewportTicket(
+        val control: A2uiUpdateCheckActionView,
+        val hints: A2uiPageHintsView,
+        val scroll: android.widget.ScrollView,
+        val inputSerial: Long,
+    ) {
+        var expected: A2uiUpdateCheckActionView.StableSnapshot? = null
+        var expectedHint = -1L
+        var checkReady: A2uiUpdateCheckActionView.StableSnapshot? = null
+        var hintReady = -1L
+        private val capturedScrollX = scroll.scrollX
+        private val capturedScrollY = scroll.scrollY
+        private fun scrollPositionUnchanged(): Boolean =
+            scroll.scrollX == capturedScrollX && scroll.scrollY == capturedScrollY
+        private val observer = scroll.viewTreeObserver
+        private val expire = Runnable { close() }
+        private val attachListener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) { close() }
+        }
+        private val scrollListener = android.view.ViewTreeObserver.OnScrollChangedListener {
+            if (aboutViewportTicket === this) onAboutViewportInput()
+        }
+        private val focusListener = android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _, new ->
+            if (aboutViewportTicket === this && !isAboutDescendant(control.composeView, new)) onAboutViewportInput()
+        }
+        private val preDraw = android.view.ViewTreeObserver.OnPreDrawListener {
+            val wanted = expected
+            if (wanted != null && checkReady == wanted && hintReady == expectedHint && hints.isLayoutReady(expectedHint)) {
+                attempt(wanted)
+            }
+            true
+        }
+
+        fun install() {
+            observer.addOnPreDrawListener(preDraw)
+            scroll.addOnAttachStateChangeListener(attachListener)
+            observer.addOnScrollChangedListener(scrollListener)
+            observer.addOnGlobalFocusChangeListener(focusListener)
+            scroll.postDelayed(expire, 1_000L)
+        }
+
+        fun bind(snapshot: A2uiUpdateCheckActionView.StableSnapshot) {
+            expected = snapshot
+            expectedHint = hints.currentRevision()
+            if (hints.isLayoutReady(expectedHint)) aboutViewportHintLayout(hints, expectedHint)
+            scroll.invalidate()
+        }
+
+        private fun current(snapshot: A2uiUpdateCheckActionView.StableSnapshot): Boolean =
+            aboutViewportTicket === this && aboutViewportInputSerial == inputSerial && !aboutViewportTouchActive &&
+                scrollPositionUnchanged() && updateCheckControl === control && aboutUpdateHints === hints && control.view.isAttachedToWindow &&
+                control.view.isShown && scroll.isAttachedToWindow && scroll.isShown && control.hasFocus() &&
+                control.composeView.hasFocus() && isAboutDescendant(control.composeView, currentFocus) &&
+                stableAboutCurrent(snapshot.owner)
+
+        private fun attempt(snapshot: A2uiUpdateCheckActionView.StableSnapshot) {
+            if (!current(snapshot)) { close(); return }
+            val measured = control.stableButtonBounds() ?: return
+            if (measured.first != snapshot) return
+            val button = measured.second
+            val viewport = aboutViewportRect(scroll) ?: run { close(); return }
+            if (!aboutViewportUnclipped(control, scroll, button) || button.width() > viewport.width() ||
+                button.height() > viewport.height() || button.left < viewport.left || button.right > viewport.right) { close(); return }
+            val delta = when {
+                button.top < viewport.top -> kotlin.math.floor(button.top - viewport.top).toInt()
+                button.bottom > viewport.bottom -> kotlin.math.ceil(button.bottom - viewport.bottom).toInt()
+                else -> 0
+            }
+            if (delta == 0) { close(); return }
+            val child = scroll.getChildAt(0) ?: run { close(); return }
+            val maxScroll = (child.bottom - scroll.height + scroll.paddingBottom).coerceAtLeast(0)
+            if (scroll.scrollY + delta !in 0..maxScroll) { close(); return }
+            // Retire before the synchronous public API; no callback can repeat it.
+            close()
+            if (aboutViewportInputSerial != inputSerial || aboutViewportTouchActive || !scrollPositionUnchanged() ||
+                updateCheckControl !== control ||
+                aboutUpdateHints !== hints || !hints.isLayoutReady(expectedHint) || !scroll.isAttachedToWindow || !scroll.isShown ||
+                !control.view.isAttachedToWindow || !control.view.isShown || !control.hasFocus() ||
+                !control.composeView.hasFocus() || !isAboutDescendant(control.composeView, currentFocus) || !hasWindowFocus() ||
+                !stableAboutCurrent(snapshot.owner)) return
+            aboutViewportRevealCount++
+            scroll.scrollBy(0, delta)
+        }
+
+        fun close() {
+            if (aboutViewportTicket === this) aboutViewportTicket = null
+            scroll.removeCallbacks(expire)
+            scroll.removeOnAttachStateChangeListener(attachListener)
+            if (observer.isAlive) {
+                observer.removeOnPreDrawListener(preDraw)
+                observer.removeOnScrollChangedListener(scrollListener)
+                observer.removeOnGlobalFocusChangeListener(focusListener)
+            }
+        }
+    }
+    private var stableAboutFocusEpoch = 0L
+    private data class StableAboutOwner(
+        val visit: Long,
+        val generation: Int,
+        val focusEpoch: Long,
+        val stage: UpdateStage,
+        val cache: UpdateAvailability.RenderSnapshot,
+    )
+
+    private fun stableAboutSnapshot(): A2uiUpdateCheckActionView.StableSnapshot {
+        val cache = UpdateAvailability.renderSnapshot(applicationContext, version())
+        val previousFailure = aboutDownloadFailure
+        val failure = previousFailure?.takeIf {
+            page == "about" && aboutVisitActive && AirPlayPersistence.isPhoneBrowserMode(this) &&
+                updateStage == UpdateStage.AVAILABLE && it.visit == aboutVisitEpoch &&
+                it.generation == updateGeneration && it.request == cache.request &&
+                it.release == cache.release && it.release == updateRelease && it.installedVersion == version() &&
+                updateDownloadAttempt === it.attempt &&
+                (it.attempt == null || com.shilapi.xcertplay.update.UpdateDownloadAttempt.isCurrent(it.attempt))
+        }
+        if (previousFailure != null && failure == null) {
+            aboutDownloadFailure = null
+        }
+        return A2uiUpdateCheckActionView.StableSnapshot(
+            StableAboutOwner(aboutVisitEpoch, updateGeneration, stableAboutFocusEpoch, updateStage, cache),
+            updateStage == UpdateStage.AVAILABLE,
+            failure?.let { getString(it.reason) },
+        )
+    }
+
+    private fun stableAboutCurrent(value: Any): Boolean {
+        val owner = value as? StableAboutOwner ?: return false
+        return page == "about" && aboutVisitActive && updateChannelHostResumed && hasWindowFocus() &&
+            !aboutChannelDialogOpen && !isFinishing && !isDestroyed &&
+            AirPlayPersistence.isPhoneBrowserMode(this) && updateStage in setOf(UpdateStage.IDLE, UpdateStage.AVAILABLE) &&
+            owner.visit == aboutVisitEpoch && owner.generation == updateGeneration &&
+            owner.focusEpoch == stableAboutFocusEpoch && owner.stage == updateStage &&
+            owner.cache == UpdateAvailability.renderSnapshot(applicationContext, version()) &&
+            (if (updateStage == UpdateStage.AVAILABLE) owner.cache.release == updateRelease && updateRelease != null
+                else owner.cache.release == null)
+    }
+
+    // Identity excludes the changing cached release but includes the complete channel epoch.
+    private fun sameStableSession(old: StableAboutOwner, next: StableAboutOwner): Boolean =
+        page == "about" && aboutVisitActive && updateChannelHostResumed && hasWindowFocus() &&
+            !aboutChannelDialogOpen && !isFinishing && !isDestroyed &&
+            AirPlayPersistence.isPhoneBrowserMode(this) &&
+            old.visit == aboutVisitEpoch && next.visit == old.visit &&
+            old.generation == updateGeneration && next.generation == old.generation &&
+            old.focusEpoch == stableAboutFocusEpoch && next.focusEpoch == old.focusEpoch &&
+            old.cache.request.channel == next.cache.request.channel
+
+    private fun staleStableRoleFails(name: String, previous: Any, current: Any): Boolean {
+        val old = previous as? StableAboutOwner ?: return false
+        val next = current as? StableAboutOwner ?: return false
+        if (!sameStableSession(old, next) || old.cache == next.cache) return false
+        return name == "check_update" || name == "download_update" && next.cache.release == null
+    }
+
+    internal var afterStableCheckReconcile: () -> Unit = {}
+
+    private fun staleStableAction(control: A2uiUpdateCheckActionView, name: String,
+        value: Any, receipt: Any?, mayRebase: Boolean): A2uiUpdateCheckActionView.StableSnapshot? {
+        val old = value as? StableAboutOwner ?: return null
+        val binding = control.stableBindingToken()
+        if (updateCheckControl !== control || !control.isLiveBinding(binding)) return null
+        if (receipt != null && !control.isPending(name, receipt)) return null
+        refreshCachedUpdate()
+        if (mayRebase && name == "check_update") afterStableCheckReconcile()
+        if (updateCheckControl !== control || !control.isLiveBinding(binding)) return null
+        // Reconciliation may already have retired this receipt or a nested click may
+        // have replaced it. Neither case may be overwritten by this old callback.
+        if (receipt != null && !control.isPending(name, receipt)) return null
+        val next = stableAboutSnapshot()
+        val nextOwner = next.owner as StableAboutOwner
+        if (!sameStableSession(old, nextOwner)) return null
+        if (mayRebase && name == "check_update" && stableAboutCurrent(nextOwner) &&
+            control.stableOwner() == nextOwner) return next
+        // A still-visible action gets local feedback, never a global FAILED stage.
+        if (name == "check_update" || name == "download_update" && nextOwner.cache.release == null)
+            control.showStableFailure(name, binding, receipt)
+        return null
+    }
+
+    private fun syncStableAboutSnapshot(): Boolean {
+        val control = updateCheckControl ?: return false
+        if (!control.isStableMode() || page != "about" || updateRowHost == null ||
+            updateStage !in setOf(UpdateStage.IDLE, UpdateStage.AVAILABLE) ||
+            updateStage == UpdateStage.IDLE && (updateMessage != null || updateCheckFeedback != null)) return false
+        val snapshot = stableAboutSnapshot()
+        control.updateStableSnapshot(snapshot)
+        syncStableManualFeedback()
+        updateCheckChannelSnapshot = (snapshot.owner as StableAboutOwner).cache.request.channel
+        return true
+    }
+    internal var updateCheckButtonDisposed: () -> Unit = {}
+    private var updateCheckChannelSnapshot: UpdateAvailability.ChannelSnapshot? = null
+    private var clearPendingUpdateCheckFocus: (() -> Unit)? = null
+    private data class UpdateFocusScroll(val view: ScrollView, val x: Int, val y: Int)
+    private var updateFocusScroll: UpdateFocusScroll? = null
+    private var updateDownloadAttempt: com.shilapi.xcertplay.update.UpdateDownloadAttempt.Token? = null
+    private data class AboutDownloadFailure(
+        val visit: Long,
+        val generation: Int,
+        val request: UpdateAvailability.RequestSnapshot,
+        val release: UpdateRelease,
+        val installedVersion: String,
+        // Null denotes a submission failure whose attempt was already invalidated.
+        val attempt: com.shilapi.xcertplay.update.UpdateDownloadAttempt.Token?,
+        val reason: Int,
+    ) {
+        override fun toString() = "Download failure owner (redacted)"
+    }
+    private var aboutDownloadFailure: AboutDownloadFailure? = null
     private var updateSavedPath: String? = null
     private var updateSavedUri: Uri? = null
+    private var updateReadyChannelSnapshot: UpdateAvailability.ChannelSnapshot? = null
+    // Keep the visible error only while the request that produced it is current.
+    private var updateFailureOwner: UpdateAvailability.RequestSnapshot? = null
+    private data class InstallPreparation(
+        val generation: Int,
+        val channel: UpdateAvailability.ChannelSnapshot,
+        val release: UpdateRelease,
+        val file: File,
+        val publicUri: Uri?,
+        val page: String,
+        val category: SettingsCategory,
+        val ownerToken: Any?,
+    )
+    private var aboutChannelDialogOpen = false
+    private var aboutInstallPanel: AboutInstallPanel? = null
+    private var aboutInstallFailure: InstallPreparation? = null
+    private var installPreparation: InstallPreparation? = null
+    // The installer may not report its result. A second launch needs a new, explicit tap.
+    private var lastInstallLaunch: InstallPreparation? = null
+    private var installPreparationTimeout: Runnable? = null
+    /** Schedules the update check; tests can capture the work without using the network. */
+    internal var updateCheckWorker: (Runnable) -> Unit = { Thread(it, "tiplay-update-check").start() }
+    internal var afterUpdateCheckOwnershipRead: () -> Unit = {}
+    internal var updateStatusProcessorFactory: (androidx.a2ui.compose.ui.A2uiCatalog) ->
+        androidx.a2ui.model.processor.A2uiMessageProcessor = { catalog ->
+            androidx.a2ui.compose.ui.A2uiMessageProcessor(catalogs = listOf(catalog))
+        }
+    internal var updateProgressProcessorFactory: (androidx.a2ui.compose.ui.A2uiCatalog) ->
+        androidx.a2ui.model.processor.A2uiMessageProcessor = { catalog ->
+            androidx.a2ui.compose.ui.A2uiMessageProcessor(catalogs = listOf(catalog))
+        }
+    internal var scheduleOpenUpdateCheck: (Context) -> Unit = BackgroundUpdateScheduler::schedule
+    internal var updateCheckProcessorFactory: (androidx.a2ui.compose.ui.A2uiCatalog,
+        androidx.a2ui.model.processor.A2uiActionInterceptor) -> androidx.a2ui.model.processor.A2uiMessageProcessor =
+        { catalog, interceptor -> androidx.a2ui.compose.ui.A2uiMessageProcessor(catalogs = listOf(catalog), interceptors = listOf(interceptor)) }
+    internal var updateCheckRequest: (Context, UpdateAvailability.ChannelSnapshot) -> UpdateCheckOutcome = { context, expectedSnapshot ->
+        val network = InternetNetworkSelector.require(context)
+        UpdateCheck.checkDetailed(context, force = true, expectedSnapshot = expectedSnapshot,
+            openConnection = network::openConnection)
+    }
     /** Runs the check of the public update copy; tests run it inline. */
-    internal var updateInstallWorker: (Runnable) -> Unit = { Thread(it, "diplay-update-install").start() }
+    internal var updateInstallWorker: (Runnable) -> Unit = com.shilapi.xcertplay.update.UpdateInstallIo::execute
+    internal var updateInstallStart: (File, Uri?) -> Boolean = ::startInstaller
+    internal var updateInstallProcessorFactory: (androidx.a2ui.compose.ui.A2uiCatalog,
+        androidx.a2ui.model.processor.A2uiActionInterceptor) -> androidx.a2ui.model.processor.A2uiMessageProcessor =
+        { catalog, interceptor -> androidx.a2ui.compose.ui.A2uiMessageProcessor(catalogs = listOf(catalog), interceptors = listOf(interceptor)) }
+    internal var updateDownloadWorker: (Runnable) -> Unit = { Thread(it, "diplay-update-download").start() }
+    internal var beforeUpdateDownload: (File) -> Unit = {}
     @Volatile private var updateStage = UpdateStage.IDLE
     @Volatile private var backupServer: SettingsBackupServer? = null
     @Volatile private var backupEndpoint: SettingsBackupEndpoint? = null
@@ -390,7 +948,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
             intent.getBooleanExtra(CarPlaySettingsNavigation.MENU, false) ||
             AirPlayPersistence.isPhoneBrowserMode(this)) setTheme(R.style.Theme_TiPlayNative)
         super.onCreate(savedInstanceState)
-        DiagnosticLogs.initialize(this, AirPlayPersistence.loadDiagnosticLogLevel(this))
+        DiagnosticLogs.initialize(this)
         // Normal entry and the host's pages use TiPlay's browser profile. Keep the upstream internal page API.
         if (isLauncherIntent(intent) || !intent.hasExtra("page") || intent.getBooleanExtra(CarPlaySettingsNavigation.MENU, false)) {
             BrowserSettingsPolicy.activate(this)
@@ -398,6 +956,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         // TiPlay's main page reuses the host and its session. Retain upstream pages for compatibility.
         if (savedInstanceState == null && isLauncherIntent(intent) &&
             AirPlayPersistence.isPhoneBrowserMode(this)) {
+            scheduleBackgroundUpdateChecks()
             startActivity(CarPlaySettingsNavigation.mainIntent(this))
             finish(); return
         }
@@ -474,6 +1033,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         // CarPlay runs in its own task, so the launcher icon resumes this one. Settings opened from
         // CarPlay carry a "page" extra, which isLauncherIntent rejects.
         if (isLauncherIntent(intent) && AirPlayPersistence.isPhoneBrowserMode(this)) {
+            scheduleBackgroundUpdateChecks()
             page = "home"
             startActivity(CarPlaySettingsNavigation.mainIntent(this))
             finish()
@@ -548,12 +1108,16 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
 
     override fun onStart() {
         super.onStart()
+        updateSubscription = UpdateAvailability.listen(applicationContext, ::refreshCachedUpdate)
+        refreshCachedUpdate()
         // Results from the image picker and crop screens arrive before onResume.
         enforceInterfaceSize()
         CenterMapOverlay.onDiPlayScreenShown()
     }
 
     override fun onStop() {
+        updateSubscription?.close()
+        updateSubscription = null
         cancelUsbPermissionSetup()
         clusterSafeAreaDialog?.dismiss()
         startupHotspotCancelled = true
@@ -564,6 +1128,26 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
     override fun onResume() {
         super.onResume()
         if (isFinishing) return
+        if (AirPlayPersistence.isPhoneBrowserMode(this)) scheduleBackgroundUpdateChecks()
+        updateChannelHostResumed = true
+        updateChannelControl?.refresh()
+        syncVisibleDownloadProgress()
+        DiagnosticLogActions.hostResumed(this)
+        // A paused page's action surface is invalidated so queued clicks cannot run after resume.
+        if (page == "about" && updateCheckControl == null && updateStage in setOf(
+                UpdateStage.IDLE, UpdateStage.FAILED, UpdateStage.AVAILABLE, UpdateStage.READY)) {
+            updateRowHost?.let { host ->
+                updateCheckFeedbackControl?.dispose()
+                updateCheckFeedbackControl = null
+                aboutStableManualFeedbackHost = null
+                displayedStableManualFeedback = null
+                updateStatusControl?.dispose()
+                updateStatusControl = null
+                disposeAboutInstallPanel()
+                host.removeAllViews()
+                host.addView(updateRow())
+            }
+        }
         if (!capturePromptShown && DiagnosticLogDialog.claimRestartPrompt()) {
             capturePromptShown = true
             showLogDialog()
@@ -600,6 +1184,22 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         }
     }
     override fun onPause() {
+        onAboutViewportInput()
+        if (aboutInstallFailure != null) updateMessage = null
+        aboutInstallFailure = null
+        cancelInstallPreparation()
+        updateChannelHostResumed = false
+        updateChannelControl?.refresh(invalidateOpenDialog = true)
+        val host = updateRowHost
+        if (host != null && (updateCheckControl?.hasFocus() == true || host.findFocus()?.tag == "update_check_action") && clearPendingUpdateCheckFocus == null) {
+            holdUpdateCheckFocus(host)
+        } else if (host?.isFocused != true) {
+            clearPendingUpdateCheckFocus?.invoke()
+        }
+        disposeUpdateCheckPreservingFocus(host)
+        updateCheckControl = null
+        updateCheckChannelSnapshot = null
+        DiagnosticLogActions.hostPaused(this)
         appearanceUpdatesResumed = false
         appearanceObserverRemoval?.invoke()
         appearanceObserverRemoval = null
@@ -611,6 +1211,30 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
     }
 
     override fun onDestroy() {
+        clearAboutCheckFeedbackLease()
+        clearAboutChannelFeedbackHost()
+        aboutUpdateHints?.dispose()
+        aboutUpdateHints = null
+        disposeAboutInstallPanel()
+        disposeAboutDownloadProgress()
+        downloadProgressOwner = null
+        updateCheckFeedbackControl?.dispose()
+        updateCheckFeedbackControl = null
+        aboutStableManualFeedbackHost = null
+        displayedStableManualFeedback = null
+        updateStatusControl?.dispose()
+        updateStatusControl = null
+        cancelInstallPreparation()
+        lastInstallLaunch = null
+        updateDownloadAttempt?.let(com.shilapi.xcertplay.update.UpdateDownloadAttempt::invalidate)
+        updateDownloadAttempt = null
+        clearPendingUpdateCheckFocus?.invoke()
+        updateCheckControl?.dispose()
+        updateCheckControl = null
+        updateCheckChannelSnapshot = null
+        updateChannelControl?.dispose()
+        updateChannelControl = null
+        updateChannelSnapshot = null
         logDialog?.close()
         settingsSearchPopup?.dismiss()
         appearanceObserverRemoval?.invoke()
@@ -648,9 +1272,15 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        onAboutViewportInput()
+        stableAboutFocusEpoch++
+        syncStableAboutSnapshot()
         if (hasFocus) applyFullscreenMode()
         // Some head units put their own density back without any other callback.
         if (hasFocus && enforceInterfaceSize()) render()
+        if (!hasFocus) revokeAboutInstallAction()
+        else aboutInstallPanel?.refresh()
+        if (hasFocus) syncVisibleDownloadProgress()
     }
 
     private fun applyFullscreenMode() {
@@ -701,6 +1331,39 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
     private fun render() = render(appearanceOnly = false)
 
     private fun render(appearanceOnly: Boolean, preferredFocusTag: Any? = null) {
+        onAboutViewportInput()
+        val isAboutVisit = page == "about" && AirPlayPersistence.isPhoneBrowserMode(this)
+        if (aboutVisitActive != isAboutVisit) {
+            aboutVisitActive = isAboutVisit
+            aboutVisitEpoch++
+            aboutDownloadFailure = null
+            if (updateCheckFeedback != null) updateMessage = null
+            updateCheckFeedback = null
+        }
+        clearAboutChannelFeedbackHost()
+        aboutUpdateHints?.dispose()
+        aboutUpdateHints = null
+        disposeAboutInstallPanel()
+        aboutChannelDialogOpen = false
+        disposeAboutDownloadProgress()
+        updateCheckFeedbackControl?.dispose()
+        updateCheckFeedbackControl = null
+        aboutStableManualFeedbackHost = null
+        displayedStableManualFeedback = null
+        updateStatusControl?.dispose()
+        updateStatusControl = null
+        installPreparation?.let { if (!isInstallPageCurrent(it)) cancelInstallPreparation() }
+        if (updateStage == UpdateStage.READY && updateReadyChannelSnapshot != null) {
+            retireReadySelectionIfStale()
+        }
+        clearPendingUpdateCheckFocus?.invoke()
+        updateCheckControl?.dispose()
+        updateCheckControl = null
+        updateCheckChannelSnapshot = null
+        updateChannelControl?.dispose()
+        updateChannelControl = null
+        updateChannelSnapshot = null
+        updateRowHost = null
         // The browser product has one main page; old internal home intents must not revive its predecessor.
         if (page == "home" && AirPlayPersistence.isPhoneBrowserMode(this)) {
             startActivity(CarPlaySettingsNavigation.mainIntent(this))
@@ -709,7 +1372,68 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         }
         if (AirPlayPersistence.isPhoneBrowserMode(this) && (page == "about" || page == "settings" && hostSettingsPage)) {
             val ui = TiPlayNativeUi(this)
-            val productPage = if (page == "about") BrowserAboutPage.build(this, version(), ::navigateBack) else {
+            val productPage = if (page == "about") BrowserAboutPage.build(this, version(), top = { content ->
+                lateinit var hints: A2uiPageHintsView
+                hints = A2uiPageHintsView(this, onLayoutReady = { revision -> aboutViewportHintLayout(hints, revision) })
+                aboutUpdateHints = hints
+                content.addView(hints.view)
+                syncAboutUpdateHints()
+            }, updates = { content ->
+                if (!UpdateAvailability.updatesSupported(this)) {
+                    val text = A2uiAboutTextView(this, "about-update-development", listOf(
+                        AboutTextLine(getString(R.string.settings_update_development_build), "body")),
+                        bodyTopPaddingDp = 0)
+                    content.addView(text.view)
+                } else {
+                    if (updateStage == UpdateStage.IDLE && updateMessage == null) {
+                        UpdateAvailability.available(this, version())?.let { release ->
+                            updateRelease = release
+                            updateStage = UpdateStage.AVAILABLE
+                        }
+                    }
+                    val title = A2uiAboutTextView(this, "about-update-channel-title", listOf(
+                        AboutTextLine(getString(R.string.settings_update_channel), "h3")))
+                    BrowserNativeSettingsUi(this).section(title.view)
+                    content.addView(title.view)
+                    updateChannelSnapshot = UpdateAvailability.channelSnapshot(applicationContext)
+                    lateinit var channelControl: A2uiUpdateChannelView
+                    channelControl = A2uiUpdateChannelView(
+                        activity = this,
+                        read = { UpdateAvailability.channel(this) },
+                        canChoose = {
+                            updateChannelHostResumed && canChangeUpdateChannel() && updateChannelSnapshot ==
+                                UpdateAvailability.channelSnapshot(applicationContext)
+                        },
+                        dialogVisibilityChanged = { opened ->
+                            if (updateChannelControl === channelControl) {
+                                if (aboutChannelDialogOpen != opened) stableAboutFocusEpoch++
+                                aboutChannelDialogOpen = opened
+                                syncStableAboutSnapshot()
+                                if (opened) revokeAboutInstallAction() else aboutInstallPanel?.refresh()
+                            }
+                        },
+                        choose = { channel ->
+                            if (canChangeUpdateChannel() && channel != UpdateAvailability.channel(this)) {
+                                UpdateAvailability.setChannel(this, channel)
+                                updateRelease = null; updateFile = null; updateCheckFeedback = null; updateMessage = null
+                                startUpdateCheck(UpdateCheckTrigger.CHANNEL)
+                            }
+                        },
+                    )
+                    updateChannelControl = channelControl
+                    content.addView(channelControl.view)
+                    aboutChannelFeedbackHost = FrameLayout(this).also(content::addView)
+                    syncAboutChannelFeedback()
+                    val explanation = A2uiAboutTextView(this, "about-update-explanation", listOf(
+                        AboutTextLine(getString(R.string.settings_update_explanation), "body")),
+                        bodyTopPaddingDp = 0)
+                    content.addView(explanation.view)
+                    val rowHost = FrameLayout(this).also { it.addView(updateRow()) }
+                    updateRowHost = rowHost
+                    content.addView(rowHost)
+                }
+            }, back = ::navigateBack, onAccessibilityInteraction = ::onAboutViewportInput,
+                onScrollPositionChanged = ::onAboutViewportScroll) else {
                 val advanced = browserAdvancedPage ?: BrowserAdvancedPage(this,
                     changed = ::markReconnectNeeded,
                     returnToMain = {
@@ -721,6 +1445,11 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
             }
             ui.applyWindow(this)
             setContentView(productPage)
+            if (intent.hasExtra(CarPlaySettingsNavigation.SHOW_PENDING_DIAGNOSTIC)) {
+                val id = intent.getLongExtra(CarPlaySettingsNavigation.SHOW_PENDING_DIAGNOSTIC, -1L)
+                intent.removeExtra(CarPlaySettingsNavigation.SHOW_PENDING_DIAGNOSTIC)
+                if (id > 0L) browserAdvancedPage?.revealPendingDiagnostic(id)
+            }
             return
         }
         enforceInterfaceSize()
@@ -2703,70 +3432,787 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
 
     private fun backupPageHtml(): ByteArray = assets.open("settings-backup.html").use { it.readBytes() }
 
+    private fun currentCheckFeedback(trigger: UpdateCheckTrigger): CheckFeedback? =
+        updateCheckFeedback?.takeIf {
+            page == "about" && AirPlayPersistence.isPhoneBrowserMode(this) && aboutVisitActive &&
+                it.trigger == trigger && it.visit == aboutVisitEpoch && it.generation == updateGeneration &&
+                it.channel == UpdateAvailability.channelSnapshot(applicationContext) &&
+                checkFeedbackOwnerIsCurrent(it) && when (it.kind) {
+                    UpdateCheckFeedback.UP_TO_DATE -> updateMessage != null && updateStage == UpdateStage.IDLE
+                    UpdateCheckFeedback.FAILED -> updateMessage != null && updateStage == UpdateStage.FAILED
+                    UpdateCheckFeedback.AVAILABLE -> updateStage == UpdateStage.AVAILABLE && it.release != null &&
+                        it.release == updateRelease && UpdateAvailability.isCurrent(applicationContext, it.channel, version(), it.release)
+                }
+        }
+
+    private fun checkFeedbackOwnerIsCurrent(feedback: CheckFeedback): Boolean {
+        val (latest, latestFailed) = UpdateAvailability.latestCompletionFailed(applicationContext)
+        // A later same-channel failure does not erase an actual earlier failure;
+        // the latest success or any channel revision still retires it.
+        return feedback.owner == latest || feedback.kind == UpdateCheckFeedback.FAILED &&
+            feedback.owner.channel == latest.channel && latestFailed
+    }
+
+    private fun channelCheckInProgress(): Boolean = page == "about" && aboutVisitActive &&
+        updateStage == UpdateStage.CHECKING && aboutCheckTrigger == UpdateCheckTrigger.CHANNEL &&
+        aboutCheckGeneration == updateGeneration && aboutCheckVisit == aboutVisitEpoch &&
+        aboutCheckSnapshot == UpdateAvailability.channelSnapshot(applicationContext)
+
+    private fun manualCheckInProgress(): Boolean = page == "about" && aboutVisitActive &&
+        updateStage == UpdateStage.CHECKING && aboutCheckTrigger == UpdateCheckTrigger.BUTTON &&
+        aboutCheckGeneration == updateGeneration && aboutCheckVisit == aboutVisitEpoch &&
+        aboutCheckSnapshot == UpdateAvailability.channelSnapshot(applicationContext)
+
+    private fun clearAboutChannelFeedbackHost() {
+        updateChannelFeedbackControl?.dispose()
+        updateChannelFeedbackControl = null
+        updateChannelStatusControl?.dispose()
+        updateChannelStatusControl = null
+        aboutChannelFeedbackHost = null
+        displayedChannelFeedback = null
+        displayedChannelChecking = false
+    }
+
+    private fun syncAboutChannelFeedback() {
+        val host = aboutChannelFeedbackHost ?: return
+        val feedback = currentCheckFeedback(UpdateCheckTrigger.CHANNEL)
+        val checking = channelCheckInProgress()
+        val statusResource = when {
+            checking -> R.string.settings_update_channel_checking_short
+            feedback?.kind == UpdateCheckFeedback.UP_TO_DATE -> R.string.settings_update_channel_no_update_short
+            feedback?.kind == UpdateCheckFeedback.AVAILABLE -> R.string.settings_update_channel_available_short
+            feedback?.kind == UpdateCheckFeedback.FAILED -> R.string.settings_update_channel_failed_short
+            else -> null
+        }
+        updateChannelControl?.setStatus(statusResource?.let { getString(it) })
+        if (displayedChannelFeedback == feedback && displayedChannelChecking == checking) return
+        updateChannelFeedbackControl?.dispose()
+        updateChannelFeedbackControl = null
+        updateChannelStatusControl?.dispose()
+        updateChannelStatusControl = null
+        host.minimumHeight = maxOf(host.minimumHeight, host.height)
+        host.removeAllViews()
+        displayedChannelFeedback = feedback
+        displayedChannelChecking = checking
+        if (checking) {
+            lateinit var control: A2uiUpdateStatusView
+            control = A2uiUpdateStatusView(this, UpdateStaticStatus.CHECKING, updateStatusProcessorFactory,
+                onReady = { releaseChannelReservation(host, control.view) })
+            updateChannelStatusControl = control
+            host.addView(control.view)
+        } else if (feedback != null) {
+            lateinit var control: A2uiUpdateFeedbackView
+            control = A2uiUpdateFeedbackView(this, feedback.kind, feedback.release?.tagName,
+                updateStatusProcessorFactory, feedbackTag = "update-channel-feedback",
+                onReady = { releaseChannelReservation(host, control.view) })
+            updateChannelFeedbackControl = control
+            host.addView(control.view)
+        } else {
+            host.post { if (aboutChannelFeedbackHost === host && host.childCount == 0) host.minimumHeight = 0 }
+        }
+        val child = host.getChildAt(0)
+        host.postDelayed({
+            if (aboutChannelFeedbackHost === host && host.getChildAt(0) === child) host.minimumHeight = 0
+        }, 1_500L)
+    }
+
+    private fun releaseChannelReservation(host: FrameLayout, child: View) {
+        host.post {
+            if (aboutChannelFeedbackHost === host && child.parent === host && child.isAttachedToWindow) host.minimumHeight = 0
+        }
+    }
+
+    // Presentation is separate from the stable action snapshot: changing a
+    // message must not retire a pending action receipt or replace its owner.
+    private fun syncStableManualFeedback() {
+        val host = aboutStableManualFeedbackHost ?: return
+        val feedback = currentCheckFeedback(UpdateCheckTrigger.BUTTON)
+            ?.takeIf { it.kind == UpdateCheckFeedback.AVAILABLE }
+        if (displayedStableManualFeedback == feedback) return
+        updateCheckFeedbackControl?.dispose()
+        updateCheckFeedbackControl = null
+        host.removeAllViews()
+        displayedStableManualFeedback = feedback
+        if (feedback != null) {
+            val control = A2uiUpdateFeedbackView(this, feedback.kind, feedback.release?.tagName, updateStatusProcessorFactory)
+            updateCheckFeedbackControl = control
+            host.addView(control.view)
+        }
+    }
+
+    private fun syncAboutUpdateHints() {
+        val hints = aboutUpdateHints ?: return
+        val release = if (currentCheckFeedback(UpdateCheckTrigger.CHANNEL) != null ||
+            currentCheckFeedback(UpdateCheckTrigger.BUTTON) != null) null
+        else UpdateAvailability.available(applicationContext, version())
+        hints.update(if (release == null) emptyList() else listOf("update" to
+            getString(R.string.settings_update_available_version, release.tagName)))
+    }
+
     private fun updateRow(): View {
+        if (page == "about" && AirPlayPersistence.isPhoneBrowserMode(this) &&
+            UpdateAvailability.updatesSupported(applicationContext) && updateStage == UpdateStage.READY) {
+            return AboutInstallPanel().also { aboutInstallPanel = it }.view
+        }
         val container = column().apply { setPadding(0, dp(12), 0, 0) }
-        updateMessage?.let { container.addView(label(it, 14, MUTED)) }
+        if (!UpdateAvailability.updatesSupported(applicationContext)) {
+            container.addView(label(getString(R.string.settings_update_development_build), 14, MUTED))
+            return container
+        }
+        val feedback = currentCheckFeedback(UpdateCheckTrigger.BUTTON)
+        val channelFeedback = currentCheckFeedback(UpdateCheckTrigger.CHANNEL)
+        if (page == "about" && AirPlayPersistence.isPhoneBrowserMode(this) &&
+            updateStage in setOf(UpdateStage.IDLE, UpdateStage.AVAILABLE) &&
+            (updateStage == UpdateStage.AVAILABLE || updateMessage == null &&
+                feedback == null && channelFeedback == null && updateCheckFeedback == null)) {
+            if (feedback == null && channelFeedback == null && updateCheckFeedback == null)
+                updateMessage?.let { container.addView(label(it, 14, MUTED)) }
+            lateinit var control: A2uiUpdateCheckActionView
+            control = A2uiUpdateCheckActionView(
+                activity = this,
+                canInvoke = { false },
+                onAction = {},
+                onButtonReady = ::restoreUpdateCheckFocus,
+                onButtonDisposed = { updateCheckButtonDisposed() },
+                onButtonMeasured = ::releaseAboutRowReservation,
+                processorFactory = updateCheckProcessorFactory,
+                stableInitial = stableAboutSnapshot(),
+                stableCanInvoke = { value -> updateCheckControl === control && stableAboutCurrent(value) },
+                onStableLayout = { snapshot -> aboutViewportCheckLayout(control, snapshot) },
+                onStableFocusLost = ::onAboutViewportInput,
+                onStableUserAction = ::onAboutViewportInput,
+                captureCheckFeedbackViewport = { value -> captureAboutCheckFeedbackViewport(control, value) },
+                onCheckFeedbackLayout = { receipt, lease -> revealAboutCheckFeedback(control, receipt, lease) },
+                onCheckFeedbackRetired = { lease ->
+                    if (aboutCheckFeedbackLease === lease) clearAboutCheckFeedbackLease()
+                },
+                staleRoleFails = ::staleStableRoleFails,
+                sameStableSession = { old, next ->
+                    old is StableAboutOwner && next is StableAboutOwner && sameStableSession(old, next)
+                },
+                onStableStale = { name, value, receipt, mayRebase ->
+                    staleStableAction(control, name, value, receipt, mayRebase)
+                },
+                onStableAction = { name, value, receipt ->
+                    val owner = value as StableAboutOwner
+                    if (updateCheckControl !== control || !control.isPending(name, receipt)) Unit
+                    else if (!stableAboutCurrent(owner)) staleStableAction(control, name, owner, receipt, false)
+                    else if (name == "check_update") startStableUpdateCheck(control, owner, receipt)
+                    else if (name == "download_update") downloadStableUpdate(control, owner, receipt)
+                },
+            )
+            updateCheckControl = control
+            updateCheckChannelSnapshot = UpdateAvailability.channelSnapshot(applicationContext)
+            container.addView(control.view, LinearLayout.LayoutParams(-1, -2))
+            val manualFeedbackHost = FrameLayout(this)
+            aboutStableManualFeedbackHost = manualFeedbackHost
+            displayedStableManualFeedback = null
+            container.addView(manualFeedbackHost, LinearLayout.LayoutParams(-1, -2))
+            syncStableManualFeedback()
+            return container
+        }
+        if (feedback == null && channelFeedback == null && updateCheckFeedback == null)
+            updateMessage?.let { container.addView(label(it, 14, MUTED)) }
         when (updateStage) {
-            UpdateStage.IDLE, UpdateStage.FAILED ->
-                container.addView(button(getString(R.string.update_check), false) { checkForUpdates() },
-                    matchButton(if (updateMessage == null) 0 else 10, 60))
-            UpdateStage.CHECKING -> container.addView(label(getString(R.string.update_checking), 14, MUTED))
-            UpdateStage.AVAILABLE -> container.addView(
-                button(getString(R.string.update_download), true) { downloadUpdate() },
-                matchButton(10, 60))
-            UpdateStage.DOWNLOADING -> container.addView(label(getString(R.string.update_downloading, updateProgress ?: 0), 14, MUTED))
-            UpdateStage.VERIFYING -> container.addView(label(getString(R.string.update_verifying), 14, MUTED))
+            UpdateStage.IDLE, UpdateStage.FAILED -> {
+                addUpdateCheckButton(container, if (updateMessage == null || feedback != null) 0 else 10)
+                if (feedback != null) {
+                    val control = A2uiUpdateFeedbackView(this, feedback.kind, feedback.release?.tagName, updateStatusProcessorFactory)
+                    updateCheckFeedbackControl = control
+                    container.addView(control.view)
+                }
+            }
+            UpdateStage.CHECKING -> when {
+                // Keep the existing action row present while the channel lookup runs.
+                // This avoids shrinking a short page just because a check began.
+                channelCheckInProgress() -> addUpdateCheckButton(container, 0)
+                manualCheckInProgress() -> {
+                    addUpdateCheckButton(container, 0)
+                    addStaticUpdateStatus(container, UpdateStaticStatus.CHECKING)
+                }
+                else -> addStaticUpdateStatus(container, UpdateStaticStatus.CHECKING)
+            }
+            UpdateStage.AVAILABLE -> {
+                if (feedback == null && channelFeedback == null && aboutUpdateHints == null)
+                    container.addView(label(getString(R.string.settings_update_available_version, updateRelease?.tagName.orEmpty()), 14, MUTED))
+                val rowGeneration = updateGeneration
+                val rowChannel = UpdateAvailability.channelSnapshot(applicationContext)
+                val rowRelease = updateRelease
+                lateinit var downloadControl: View
+                downloadControl = button(getString(R.string.update_download), true) {
+                    if (downloadControl.isAttachedToWindow && !isFinishing && !isDestroyed &&
+                        lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                        updateGeneration == rowGeneration && updateRelease == rowRelease && UpdateAvailability.channelSnapshot(applicationContext) == rowChannel) {
+                        downloadUpdate()
+                    }
+                }.apply { tag = "update_download_action" }
+                container.addView(downloadControl, matchButton(10, 60))
+                addUpdateCheckButton(container, 10)
+                if (feedback != null) {
+                    val control = A2uiUpdateFeedbackView(this, feedback.kind, feedback.release?.tagName, updateStatusProcessorFactory)
+                    updateCheckFeedbackControl = control
+                    container.addView(control.view)
+                }
+            }
+            UpdateStage.DOWNLOADING -> {
+                if (page == "about" && AirPlayPersistence.isPhoneBrowserMode(this)) {
+                    val progress = A2uiDownloadProgressView(this, updateDownloadProgressText(),
+                        processorFactory = updateProgressProcessorFactory)
+                    aboutDownloadProgress = progress
+                    val owner = downloadProgressOwner
+                    progress.view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                        override fun onViewAttachedToWindow(view: View) {
+                            // An update may have arrived while the newly built row was not attached.
+                            // Recheck both the captured owner and actual current view on the next turn.
+                            postAboutProgressSync(view, Runnable {
+                                if (owner != null && downloadProgressOwner === owner && aboutDownloadProgress === progress &&
+                                    progress.view.isAttachedToWindow) syncVisibleDownloadProgress()
+                            })
+                        }
+                        override fun onViewDetachedFromWindow(view: View) = Unit
+                    })
+                    container.addView(progress.view)
+                } else {
+                    container.addView(label(updateDownloadProgressText(), 14, MUTED))
+                }
+            }
+            UpdateStage.VERIFYING -> addStaticUpdateStatus(container, UpdateStaticStatus.VERIFYING)
             UpdateStage.READY -> {
-                container.addView(
-                    button(getString(R.string.update_install, updateRelease?.tagName.orEmpty()), true) { installUpdate() },
-                    matchButton(10, 60))
+                if (installPreparation != null) {
+                    container.addView(label(getString(R.string.update_verifying), 14, MUTED))
+                } else {
+                    val rowGeneration = updateGeneration
+                    val rowChannel = updateReadyChannelSnapshot
+                    val rowLaunch = lastInstallLaunch
+                    val text = if (rowLaunch == null) getString(R.string.update_install, updateRelease?.tagName.orEmpty())
+                        else getString(R.string.settings_update_install_retry)
+                    lateinit var installControl: View
+                    installControl = button(text, true) {
+                        if (installControl.isAttachedToWindow && updateChannelHostResumed &&
+                            !isFinishing && !isDestroyed && updateGeneration == rowGeneration &&
+                            updateStage == UpdateStage.READY && updateReadyChannelSnapshot == rowChannel &&
+                            lastInstallLaunch === rowLaunch) {
+                            if (rowLaunch != null) lastInstallLaunch = null
+                            installUpdate()
+                        }
+                    }.apply { tag = "update_install_action" }
+                    container.addView(installControl, matchButton(10, 60))
+                }
                 updateSavedPath?.let { container.addView(label(getString(R.string.update_saved_to, it), 13, MUTED).apply { setPadding(0, dp(10), 0, 0) }) }
+                addUpdateCheckButton(container, 10)
             }
         }
         return container
     }
 
-    private fun checkForUpdates() {
-        updateStage = UpdateStage.CHECKING
-        updateMessage = null
-        val generation = ++updateGeneration
-        render()
-        Thread({
-            val outcome = runCatching { latestRelease() }
-            runOnUiThread {
-                if (generation != updateGeneration || isFinishing || isDestroyed) return@runOnUiThread
-                outcome.fold(
-                    { release ->
-                        UpdateAvailability.recordAttempt(this, System.currentTimeMillis())
-                        availableUpdate = release
-                        if (release == null) {
-                            UpdateAvailability.clear(this)
-                            updateMessage = getString(R.string.update_up_to_date)
-                            updateStage = UpdateStage.IDLE
-                        } else {
-                            UpdateAvailability.save(this, release)
-                            updateRelease = release
-                            updateStage = UpdateStage.AVAILABLE
-                        }
-                        render()
-                    },
-                    { failure ->
-                        Log.w("DiPlay-Update", "update check failed", failure)
-                        updateMessage = failure.message ?: getString(R.string.update_failed)
-                        updateStage = UpdateStage.FAILED
-                        render()
-                    },
-                )
+    /** The same About install action remains attached while preparation completes. */
+    private inner class AboutInstallPanel {
+        val identity = Any()
+        private val generation = updateGeneration
+        private val channel = updateReadyChannelSnapshot
+        private val release = updateRelease
+        private val file = updateFile
+        private val publicUri = updateSavedUri
+        private var disposed = false
+        private val statusHost = column()
+        private var statusControl: A2uiUpdateStatusView? = null
+        private var savedPathControl: A2uiUpdateStatusView? = null
+        private var feedbackLease: A2uiLocalActionButtonView.FeedbackLease? = null
+        private var shownFailure: InstallPreparation? = null
+        val view = column().apply { setPadding(0, dp(12), 0, 0) }
+        val install = A2uiLocalActionButtonView(this@DiPlayActivity, LocalSettingsAction.UPDATE_INSTALL,
+            onAction = ::startFromClick, processorFactory = updateInstallProcessorFactory,
+            buttonTag = "update_install_action", feedbackTag = "update-install-feedback")
+
+        private fun startFromClick() {
+            if (!current() || !updateChannelHostResumed || !hasWindowFocus() || aboutChannelDialogOpen || installPreparation != null) return
+            feedbackLease = install.captureFeedbackLease()
+            shownFailure = null
+            install.clearFeedback()
+            if (lastInstallLaunch != null) lastInstallLaunch = null
+            aboutInstallFailure = null
+            updateMessage = null
+            installUpdate()
+        }
+
+        init {
+            install.setEnabled(false)
+            view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    v.post { if (aboutInstallPanel === this@AboutInstallPanel && v.isAttachedToWindow) refresh() }
+                }
+                override fun onViewDetachedFromWindow(v: View) = Unit
+            })
+            install.view.tag = "update_install_action"
+            install.setLabel(if (lastInstallLaunch == null) getString(R.string.update_install, release?.tagName.orEmpty())
+                else getString(R.string.settings_update_install_retry))
+            view.addView(install.view, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+            view.addView(statusHost)
+            updateSavedPath?.let { path ->
+                val control = A2uiUpdateStatusView.savedPath(this@DiPlayActivity, path)
+                savedPathControl = control
+                view.addView(control.view, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
             }
-        }, "diplay-update-check").start()
+            addUpdateCheckButton(view, 10)
+        }
+
+        private fun current(): Boolean = !disposed && aboutInstallPanel === this && page == "about" &&
+            !isFinishing && !isDestroyed && view.isAttachedToWindow && view.isShown && updateStage == UpdateStage.READY &&
+            generation == updateGeneration && channel == updateReadyChannelSnapshot && release == updateRelease && file == updateFile &&
+            publicUri == updateSavedUri && generateSequence(view as View) { it.parent as? View }.any { it === updateRowHost } &&
+            channel != null && release != null && file != null &&
+            UpdateAvailability.isCurrent(applicationContext, channel, version(), release)
+
+        fun owns(attempt: InstallPreparation): Boolean = current() &&
+            attempt.generation == generation && attempt.channel == channel && attempt.release == release &&
+            attempt.file == file && attempt.publicUri == publicUri && isInstallPageCurrent(attempt)
+
+        fun refresh(): Boolean {
+            if (!current()) return false
+            val preparing = installPreparation != null
+            install.setEnabled(updateChannelHostResumed && hasWindowFocus() && !aboutChannelDialogOpen && !preparing)
+            if (lastInstallLaunch != null) {
+                // Only a successful launch changes the label. A failure retains the
+                // original binding so its click-scoped feedback lease remains valid.
+                feedbackLease = null
+                install.setLabel(getString(R.string.settings_update_install_retry))
+            }
+            if (preparing && statusControl == null) {
+                statusControl = A2uiUpdateStatusView(this@DiPlayActivity, UpdateStaticStatus.VERIFYING, processorFactory = updateStatusProcessorFactory)
+                statusHost.addView(requireNotNull(statusControl).view)
+            } else if (!preparing && statusControl != null) {
+                statusControl?.dispose(); statusControl = null; statusHost.removeAllViews()
+            }
+            val failure = aboutInstallFailure?.takeIf { attempt ->
+                updateChannelHostResumed && isInstallPageCurrent(attempt) && attempt.generation == generation &&
+                    attempt.channel == channel && attempt.release == release && attempt.file == file &&
+                    attempt.publicUri == updateSavedUri && updateMessage != null
+            }
+            if (failure != null && shownFailure !== failure) {
+                val lease = feedbackLease
+                if (lease != null && install.showPersistentFeedback(R.string.update_failed, lease)) shownFailure = failure
+            }
+            return true
+        }
+
+        fun revoke() {
+            feedbackLease = null
+            shownFailure = null
+            if (aboutInstallFailure != null) updateMessage = null
+            aboutInstallFailure = null
+            install.visibilityLost()
+        }
+
+        fun dispose() {
+            if (disposed) return
+            disposed = true
+            feedbackLease = null
+            install.dispose()
+            statusControl?.dispose(); statusControl = null
+            savedPathControl?.dispose(); savedPathControl = null
+        }
     }
 
-    private fun latestRelease(): UpdateRelease? {
-        return UpdateReleaseLookup.latest(version(), userAgent())
+    private fun revokeAboutInstallAction() {
+        val panel = aboutInstallPanel ?: return
+        panel.revoke()
+        if (installPreparation?.ownerToken === panel.identity) cancelInstallPreparation()
+        panel.refresh()
+    }
+
+    private fun disposeAboutInstallPanel() {
+        val oldPanel = aboutInstallPanel
+        if (oldPanel != null && installPreparation?.ownerToken === oldPanel.identity) cancelInstallPreparation()
+        if (aboutInstallFailure != null) updateMessage = null
+        aboutInstallFailure = null
+        aboutInstallPanel?.dispose(); aboutInstallPanel = null
+    }
+
+    private fun updateDownloadProgressText(): String =
+        updateProgress?.let { getString(R.string.update_downloading, it) }
+            ?: getString(R.string.update_downloading_indeterminate)
+
+    private fun disposeAboutDownloadProgress() {
+        aboutDownloadProgress?.dispose()
+        aboutDownloadProgress = null
+    }
+
+    /** Update only the live About progress label for the same still-current download. */
+    private fun syncVisibleDownloadProgress() {
+        val owner = downloadProgressOwner ?: return
+        val progress = aboutDownloadProgress ?: return
+        val progressView = progress.view
+        val row = updateRowHost ?: return
+        if (!updateChannelHostResumed || isFinishing || isDestroyed || page != "about" ||
+            !AirPlayPersistence.isPhoneBrowserMode(this) || updateStage != UpdateStage.DOWNLOADING ||
+            updateGeneration != owner.generation || updateDownloadAttempt !== owner.attempt || updateRelease != owner.release ||
+            !com.shilapi.xcertplay.update.UpdateDownloadAttempt.isCurrent(owner.attempt) ||
+            !UpdateAvailability.isCurrent(applicationContext, owner.channel, owner.installedVersion, owner.release) ||
+            !com.shilapi.xcertplay.update.UpdateDownloadAttempt.isCurrent(owner.attempt) ||
+            !row.isAttachedToWindow || !row.isShown || !progressView.isAttachedToWindow || !progressView.isShown ||
+            !generateSequence(progressView as View) { it.parent as? View }.any { it === row }) return
+        val latestText = updateDownloadProgressText()
+        progress.update(latestText)
+    }
+
+    private fun addStaticUpdateStatus(container: LinearLayout, status: UpdateStaticStatus) {
+        if (page != "about" || !AirPlayPersistence.isPhoneBrowserMode(this)) {
+            val resource = when (status) {
+                UpdateStaticStatus.CHECKING -> R.string.update_checking
+                UpdateStaticStatus.VERIFYING -> R.string.update_verifying
+            }
+            container.addView(label(getString(resource), 14, MUTED))
+            return
+        }
+        val control = A2uiUpdateStatusView(this, status, processorFactory = updateStatusProcessorFactory)
+        updateStatusControl = control
+        container.addView(control.view)
+    }
+
+    private fun addUpdateCheckButton(container: LinearLayout, topMarginDp: Int) {
+        if (page != "about" || !AirPlayPersistence.isPhoneBrowserMode(this)) {
+            val rowGeneration = updateGeneration
+            val rowChannel = UpdateAvailability.channelSnapshot(applicationContext)
+            lateinit var checkControl: View
+            checkControl = button(getString(R.string.update_check), false) {
+                if (checkControl.isAttachedToWindow && !isFinishing && !isDestroyed &&
+                    lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                    updateGeneration == rowGeneration && UpdateAvailability.channelSnapshot(applicationContext) == rowChannel) checkForUpdates()
+            }.apply { tag = "update_check_action" }
+            container.addView(checkControl, matchButton(topMarginDp, 60))
+            return
+        }
+        val rowStage = updateStage
+        val rowGeneration = updateGeneration
+        val channelSnapshot = UpdateAvailability.channelSnapshot(applicationContext)
+        lateinit var control: A2uiUpdateCheckActionView
+        control = A2uiUpdateCheckActionView(
+            activity = this,
+            canInvoke = {
+                updateCheckControl === control && !isFinishing && !isDestroyed && page == "about" &&
+                    lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                    AirPlayPersistence.isPhoneBrowserMode(this) && UpdateAvailability.updatesSupported(applicationContext) &&
+                    updateStage == rowStage && rowStage in setOf(UpdateStage.IDLE, UpdateStage.FAILED,
+                        UpdateStage.AVAILABLE, UpdateStage.READY) && updateGeneration == rowGeneration &&
+                    UpdateAvailability.channelSnapshot(applicationContext) == channelSnapshot
+            },
+            onAction = ::checkForUpdates,
+            onButtonReady = ::restoreUpdateCheckFocus,
+            onButtonDisposed = { updateCheckButtonDisposed() },
+            enabled = rowStage != UpdateStage.CHECKING,
+            onButtonMeasured = ::releaseAboutRowReservation,
+            processorFactory = updateCheckProcessorFactory,
+        )
+        updateCheckControl = control
+        updateCheckChannelSnapshot = channelSnapshot
+        container.addView(control.view, matchButton(topMarginDp, 60))
+    }
+
+    /** Hold the old check-button focus while its replacement surface starts. */
+    private fun holdUpdateCheckFocus(host: FrameLayout) {
+        clearPendingUpdateCheckFocus?.invoke()
+        val scroll = generateSequence(host.parent as? View) { it.parent as? View }.filterIsInstance<ScrollView>().firstOrNull()
+        val anchor = scroll?.let { UpdateFocusScroll(it, it.scrollX, it.scrollY) }
+        val oldFocusable = host.isFocusable
+        val oldTouchFocusable = host.isFocusableInTouchMode
+        val oldDescendants = host.descendantFocusability
+        host.isFocusableInTouchMode = true
+        host.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        val held = host.requestFocus()
+        host.descendantFocusability = oldDescendants
+        // Focus transfer can synchronously scroll the parent. Preserve the current viewport.
+        if (held && anchor?.view?.isAttachedToWindow == true) anchor.view.scrollTo(anchor.x, anchor.y)
+        if (!held || !host.isFocused) {
+            host.isFocusableInTouchMode = oldTouchFocusable
+            host.isFocusable = oldFocusable
+            return
+        }
+        updateFocusScroll = anchor
+        val observer = host.viewTreeObserver
+        lateinit var listener: android.view.ViewTreeObserver.OnGlobalFocusChangeListener
+        val clear = {
+            clearPendingUpdateCheckFocus = null
+            updateFocusScroll = null
+            if (observer.isAlive) observer.removeOnGlobalFocusChangeListener(listener)
+            host.isFocusableInTouchMode = oldTouchFocusable
+            host.isFocusable = oldFocusable
+        }
+        listener = android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _, next ->
+            if (next !== host) clearPendingUpdateCheckFocus?.invoke()
+        }
+        clearPendingUpdateCheckFocus = clear
+        observer.addOnGlobalFocusChangeListener(listener)
+    }
+
+    /** Keep the host focused while its old Compose descendants are disposed. */
+    private fun disposeUpdateCheckPreservingFocus(host: FrameLayout?) {
+        val control = updateCheckControl ?: return
+        val lease = clearPendingUpdateCheckFocus
+        if (host == null || lease == null || !host.isFocused) {
+            if (lease != null && (host == null || !host.isFocused)) lease()
+            control.dispose()
+            return
+        }
+        // Block only the retiring ComposeView's descendants. Other controls,
+        // including siblings inside the update row, can still take focus.
+        val oldRoot = control.view
+        val rootDescendants = oldRoot.descendantFocusability
+        val hostDescendants = host.descendantFocusability
+        try {
+            oldRoot.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            control.dispose()
+        } finally {
+            oldRoot.descendantFocusability = rootDescendants
+            if (clearPendingUpdateCheckFocus === lease && updateRowHost === host && updateCheckControl === control) {
+                if (!host.isAttachedToWindow) {
+                    lease()
+                } else if (!host.isFocused) {
+                    val held = try {
+                        host.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                        host.requestFocus()
+                    } finally {
+                        host.descendantFocusability = hostDescendants
+                    }
+                    if (!held || !host.isFocused) clearPendingUpdateCheckFocus?.invoke()
+                }
+            }
+        }
+    }
+
+    private fun restoreUpdateCheckFocus(button: View) {
+        val host = updateRowHost ?: return
+        if (clearPendingUpdateCheckFocus == null || !host.isFocused || !button.isAttachedToWindow ||
+            !generateSequence(button as View) { it.parent as? View }.any { it === host }) return
+        val scroll = updateFocusScroll
+        // A user may have scrolled while the new surface was loading. Do not pull
+        // the viewport or focus back to an obsolete position in that case.
+        if (scroll != null && (!scroll.view.isAttachedToWindow || scroll.view.scrollX != scroll.x || scroll.view.scrollY != scroll.y)) {
+            clearPendingUpdateCheckFocus?.invoke()
+            return
+        }
+        if (updateCheckControl?.requestFocus() == true) {
+            // No later post: do not overwrite a scroll made after this request.
+            if (scroll?.view?.isAttachedToWindow == true) scroll.view.scrollTo(scroll.x, scroll.y)
+            clearPendingUpdateCheckFocus?.invoke()
+        }
+    }
+
+    private fun canChangeUpdateChannel(): Boolean =
+        !isFinishing && !isDestroyed && UpdateAvailability.updatesSupported(applicationContext) &&
+            updateStage !in setOf(UpdateStage.DOWNLOADING, UpdateStage.VERIFYING)
+
+    private fun checkForUpdates() = startUpdateCheck(UpdateCheckTrigger.BUTTON)
+
+    private fun startStableUpdateCheck(control: A2uiUpdateCheckActionView, owner: StableAboutOwner, receipt: Any) {
+        if (!control.isPending("check_update", receipt) || !stableAboutCurrent(owner)) {
+            staleStableAction(control, "check_update", owner, receipt, false)
+            return
+        }
+        startUpdateCheck(UpdateCheckTrigger.BUTTON, owner.cache.request, owner.cache) {
+            staleStableAction(control, "check_update", owner, receipt, false)
+        }
+    }
+
+    private fun startUpdateCheck(trigger: UpdateCheckTrigger) = startUpdateCheck(trigger, null)
+
+    private fun startUpdateCheck(trigger: UpdateCheckTrigger, expected: UpdateAvailability.RequestSnapshot?) =
+        startUpdateCheck(trigger, expected, null) {}
+
+    private fun startUpdateCheck(trigger: UpdateCheckTrigger, expected: UpdateAvailability.RequestSnapshot?,
+        expectedRender: UpdateAvailability.RenderSnapshot?, onStale: () -> Unit) {
+        if (isFinishing || isDestroyed || !UpdateAvailability.updatesSupported(applicationContext)) return
+        if (expectedRender != null && UpdateAvailability.renderSnapshot(applicationContext, version()) != expectedRender ||
+            expectedRender == null && expected != null && UpdateAvailability.requestSnapshot(applicationContext) != expected) {
+            onStale()
+            return
+        }
+        cancelInstallPreparation()
+        lastInstallLaunch = null
+        aboutDownloadFailure = null
+        updateDownloadAttempt?.let(com.shilapi.xcertplay.update.UpdateDownloadAttempt::invalidate)
+        updateDownloadAttempt = null
+        downloadProgressOwner = null
+        updateReadyChannelSnapshot = null
+        val context = applicationContext
+        val baseline = expected ?: UpdateAvailability.requestSnapshot(context)
+        val checkedSnapshot = baseline.channel
+        val originAboutVisit = if (page == "about" && AirPlayPersistence.isPhoneBrowserMode(this)) aboutVisitEpoch else null
+        updateFailureOwner = null
+        updateStage = UpdateStage.CHECKING
+        updateCheckFeedback = null
+        updateMessage = null
+        val generation = ++updateGeneration
+        aboutCheckGeneration = generation.takeIf { originAboutVisit != null }
+        aboutCheckTrigger = trigger.takeIf { aboutCheckGeneration != null }
+        aboutCheckVisit = originAboutVisit.takeIf { aboutCheckGeneration != null }
+        aboutCheckSnapshot = checkedSnapshot.takeIf { aboutCheckGeneration != null }
+        if (aboutCheckGeneration != null && updateRowHost != null) {
+            syncAboutChannelFeedback()
+            syncAboutUpdateHints()
+            refreshAboutUpdateRow(preserveCheckFocus = trigger == UpdateCheckTrigger.BUTTON)
+        } else render()
+        fun restoreAbortedCheck() {
+            try {
+                runOnUiThread {
+                    if (generation != updateGeneration || isFinishing || isDestroyed ||
+                        updateStage != UpdateStage.CHECKING) return@runOnUiThread
+                    restoreCurrentUpdateSelection(context)
+                    if (originAboutVisit != null && (page != "about" || originAboutVisit != aboutVisitEpoch)) {
+                        // An old visit cannot rebuild or refocus the current About page.
+                        if (page == "about" && updateRowHost != null) {
+                            syncAboutChannelFeedback()
+                            syncAboutUpdateHints()
+                            refreshAboutUpdateRow(preserveCheckFocus = false)
+                        }
+                        return@runOnUiThread
+                    }
+                    refreshUpdateUi(generation)
+                }
+            } catch (_: RuntimeException) {
+                // An unavailable UI must not hide the original cancellation or fatal error.
+                Log.w("DiPlay-Update", "cancelled check UI recovery unavailable")
+            }
+        }
+        val workerClaimed = AtomicBoolean(false)
+        val worker = Runnable {
+            if (!workerClaimed.compareAndSet(false, true)) return@Runnable
+            val outcome = try {
+                updateCheckRequest(context, checkedSnapshot)
+            } catch (_: CancellationException) {
+                restoreAbortedCheck()
+                // This is the terminal boundary of a raw Thread, not a coroutine caller.
+                // The cancellation has been handled; do not report it as an update failure.
+                return@Runnable
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                restoreAbortedCheck()
+                return@Runnable
+            } catch (_: Exception) {
+                UpdateCheckOutcome(UpdateCheckResult.Failed, null)
+            } catch (fatal: Error) {
+                restoreAbortedCheck()
+                throw fatal
+            }
+            val owner = UpdateAvailability.RequestSnapshot(checkedSnapshot, outcome.ticket?.serial ?: baseline.serial)
+            val result = outcome.result
+            runOnUiThread {
+                if (generation != updateGeneration || isFinishing || isDestroyed || updateStage != UpdateStage.CHECKING) return@runOnUiThread
+                if (originAboutVisit != null && (page != "about" || originAboutVisit != aboutVisitEpoch)) {
+                    // Keep the original in-flight gate until its worker finishes, but do
+                    // not attribute its result to the new visit or rebuild that page.
+                    restoreCurrentUpdateSelection(context)
+                    if (page == "about" && updateRowHost != null) {
+                        syncAboutChannelFeedback()
+                        syncAboutUpdateHints()
+                        refreshAboutUpdateRow()
+                    }
+                    return@runOnUiThread
+                }
+                val (latest, latestFailed) = UpdateAvailability.latestCompletionFailed(context)
+                afterUpdateCheckOwnershipRead()
+                if (owner != latest) {
+                    // A later failed check does not turn an actual failure into success.
+                    if (result == UpdateCheckResult.Failed && owner.channel == latest.channel && latestFailed) {
+                        updateFailureOwner = latest
+                        updateCheckFeedback = null
+                        updateMessage = getString(R.string.settings_update_check_failed)
+                        if (originAboutVisit != null) updateCheckFeedback = CheckFeedback(generation, checkedSnapshot, trigger, latest, originAboutVisit, UpdateCheckFeedback.FAILED)
+                        updateStage = UpdateStage.FAILED
+                    } else {
+                        restoreCurrentUpdateSelection(context)
+                    }
+                    refreshUpdateUi(generation)
+                    return@runOnUiThread
+                }
+                if (result is UpdateCheckResult.Available && !UpdateAvailability.isCurrent(context, checkedSnapshot, version(), result.release) ||
+                    result == UpdateCheckResult.UpToDate && UpdateAvailability.available(context, version()) != null) {
+                    // A newer check may replace this result before the UI callback.
+                    restoreCurrentUpdateSelection(context)
+                    refreshUpdateUi(generation)
+                    return@runOnUiThread
+                }
+                when (result) {
+                    is UpdateCheckResult.Available -> {
+                        if (originAboutVisit != null)
+                            updateCheckFeedback = CheckFeedback(generation, checkedSnapshot, trigger, owner, originAboutVisit, UpdateCheckFeedback.AVAILABLE, result.release)
+                        availableUpdate = result.release
+                        updateRelease = result.release
+                        updateStage = UpdateStage.AVAILABLE
+                    }
+                    UpdateCheckResult.UpToDate -> {
+                        availableUpdate = null
+                        updateRelease = null
+                        updateCheckFeedback = null
+                        updateMessage = getString(R.string.settings_update_no_available)
+                        if (originAboutVisit != null) updateCheckFeedback = CheckFeedback(generation, checkedSnapshot, trigger, owner, originAboutVisit, UpdateCheckFeedback.UP_TO_DATE)
+                        updateStage = UpdateStage.IDLE
+                    }
+                    UpdateCheckResult.Failed -> {
+                        updateFailureOwner = owner
+                        updateCheckFeedback = null
+                        updateMessage = getString(R.string.settings_update_check_failed)
+                        if (originAboutVisit != null) updateCheckFeedback = CheckFeedback(generation, checkedSnapshot, trigger, owner, originAboutVisit, UpdateCheckFeedback.FAILED)
+                        updateStage = UpdateStage.FAILED
+                    }
+                    UpdateCheckResult.Skipped, UpdateCheckResult.Superseded -> restoreCurrentUpdateSelection(context)
+                }
+                refreshUpdateUi(generation)
+            }
+        }
+        try {
+            updateCheckWorker(worker)
+        } catch (cancelled: CancellationException) {
+            if (workerClaimed.compareAndSet(false, true)) restoreAbortedCheck()
+            throw cancelled
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            if (workerClaimed.compareAndSet(false, true)) restoreAbortedCheck()
+            throw interrupted
+        } catch (_: Exception) {
+            if (workerClaimed.compareAndSet(false, true)) {
+                if (generation == updateGeneration && !isFinishing && !isDestroyed &&
+                    updateStage == UpdateStage.CHECKING) {
+                    if (UpdateAvailability.requestSnapshot(context) != baseline ||
+                        originAboutVisit != null && (page != "about" || originAboutVisit != aboutVisitEpoch)) {
+                        restoreAbortedCheck()
+                    } else {
+                        updateFailureOwner = baseline
+                        updateMessage = getString(R.string.settings_update_check_failed)
+                        if (originAboutVisit != null) updateCheckFeedback = CheckFeedback(
+                            generation, checkedSnapshot, trigger, baseline, originAboutVisit, UpdateCheckFeedback.FAILED)
+                        updateStage = UpdateStage.FAILED
+                        refreshUpdateUi(generation)
+                    }
+                }
+            } else {
+                // A scheduler that already started the task cannot revoke its result.
+                Log.w("DiPlay-Update", "check worker scheduling failed after start")
+            }
+        } catch (fatal: Error) {
+            if (workerClaimed.compareAndSet(false, true)) restoreAbortedCheck()
+            throw fatal
+        }
+    }
+
+    private fun restoreCurrentUpdateSelection(context: Context) {
+        updateFailureOwner = null
+        val current = UpdateAvailability.available(context, version())
+        availableUpdate = current
+        updateRelease = current
+        updateFile = null
+        updateSavedPath = null
+        updateSavedUri = null
+        updateReadyChannelSnapshot = null
+        updateCheckFeedback = null
+        updateMessage = null
+        updateStage = if (current == null) UpdateStage.IDLE else UpdateStage.AVAILABLE
     }
 
     private fun openAvailableUpdate(release: UpdateRelease) {
+        if (!UpdateAvailability.updatesSupported(applicationContext)) return
+        updateFailureOwner = null
         updateRelease = release
+        updateCheckFeedback = null
         updateMessage = null
         updateStage = UpdateStage.AVAILABLE
         page = "settings"
@@ -2774,123 +4220,548 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         render()
     }
 
-    private fun scheduleBackgroundUpdateChecks() {
-        runCatching { BackgroundUpdateScheduler.schedule(applicationContext) }
-            .onFailure { Log.i("DiPlay-Update", "background update scheduling unavailable", it) }
-    }
-
-    private fun downloadUpdate() {
-        if (updateRelease == null) return
-        lateinit var release: UpdateRelease
-        updateStage = UpdateStage.DOWNLOADING
-        updateSavedPath = null
-        updateSavedUri = null
-        updateProgress = null
-        updateMessage = null
-        val generation = ++updateGeneration
-        render()
-        Thread({
-            // Each attempt owns its files, including across activity recreation.
-            val directory = File(cacheDir, "update/${java.util.UUID.randomUUID()}")
-            val outcome = runCatching {
-                // The cached release can be a day old. Download the newest one.
-                release = latestRelease() ?: throw IOException(getString(R.string.update_up_to_date))
-                val checksumsFile = File(directory, UpdateCatalog.CHECKSUMS_FILE)
-                UpdateClient.download(release.checksumsUrl, checksumsFile) { _, _ -> }
-                val apkFile = File(directory, release.apkName)
-                UpdateClient.download(release.apkUrl, apkFile) { written, total ->
-                    val percent = total?.takeIf { it > 0 }?.let { (written * 100 / it).toInt() } ?: return@download
-                    if (percent != updateProgress) {
-                        updateProgress = percent
-                        refreshUpdateUi(generation)
-                    }
-                }
-                updateStage = UpdateStage.VERIFYING
-                refreshUpdateUi(generation)
-                val expected = UpdateChecksums.parse(checksumsFile.readText())
-                val actual = UpdateChecksums.sha256Hex(apkFile)
-                if (!UpdateChecksums.matches(expected, release.apkName, actual)) {
-                    throw IOException("Checksum mismatch for ${release.apkName}")
-                }
-                apkFile
-            }.onFailure { directory.deleteRecursively() }
-            val saved = outcome.getOrNull()?.let { UpdateApkExport.copy(applicationContext, it) }
-            runOnUiThread {
-                if (generation != updateGeneration || isFinishing || isDestroyed) {
-                    directory.deleteRecursively()
-                    return@runOnUiThread
-                }
-                outcome.fold(
-                    { file ->
-                        updateRelease = release
-                        updateFile = file
-                        updateSavedPath = saved?.path
-                        updateSavedUri = saved?.uri
-                        updateStage = UpdateStage.READY
-                        render()
-                    },
-                    { failure ->
-                        Log.w("DiPlay-Update", "update download failed", failure)
-                        updateMessage = failure.message ?: getString(R.string.update_failed)
-                        updateStage = UpdateStage.FAILED
-                        render()
-                    },
-                )
-            }
-        }, "diplay-update-download").start()
-    }
-
-    private fun installUpdate() {
-        // No unknown-sources pre-check: some head units answer its settings page with "Not supported yet".
-        // The chosen installer asks for that permission itself.
-        installApk(updateFile ?: return)
-    }
-
-    private fun installApk(file: File) {
-        // The public copy lets file managers such as MT Manager open the APK. The private provider URI is the fallback,
-        // including when the driver deleted the public copy.
-        // The public copy is outside the app's control, so it must still match the verified file. Hashing two
-        // APKs takes seconds on a slow head unit, so it runs off the main thread.
-        val savedUri = updateSavedUri
-        val generation = updateGeneration
-        updateInstallWorker(Runnable {
-            val publicUri = savedUri?.takeIf { sameContent(it, file) }
-            runOnUiThread {
-                if (generation == updateGeneration && !isFinishing && !isDestroyed) startInstaller(file, publicUri)
-            }
-        })
-    }
-
-    private fun startInstaller(file: File, publicUri: Uri?) {
-        val uri = publicUri ?: FileProvider.getUriForFile(this, "$packageName.update-apks", file)
-        val view = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    private fun refreshCachedUpdate() {
+        if (isFinishing || isDestroyed) return
+        val channelSnapshot = UpdateAvailability.channelSnapshot(applicationContext)
+        val retiredChannelCheck = updateStage == UpdateStage.CHECKING && aboutCheckGeneration == updateGeneration &&
+            aboutCheckSnapshot != channelSnapshot
+        if (retiredChannelCheck) {
+            ++updateGeneration
+            aboutCheckGeneration = null
+            aboutCheckTrigger = null
+            aboutCheckVisit = null
+            aboutCheckSnapshot = null
+            restoreCurrentUpdateSelection(applicationContext)
         }
-        // Ask only when several installers exist. A lone system installer opens directly, as before.
-        val installers = packageManager.queryIntentActivities(view, PackageManager.MATCH_DEFAULT_ONLY).size
-        val launch = if (installers > 1) Intent.createChooser(view, null) else view
-        val outcome = "${if (installers > 1) "chooser" else "direct"} uri=${if (publicUri != null) "public" else "provider"} installers=$installers"
-        try {
-            startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            Log.i("DiPlay-Update", "install started: $outcome")
-            UpdateAvailability.recordInstall(applicationContext, System.currentTimeMillis(), outcome)
-        } catch (failure: RuntimeException) {
-            Log.w("DiPlay-Update", "install failed to start: $outcome", failure)
-            UpdateAvailability.recordInstall(applicationContext, System.currentTimeMillis(), "$outcome failed=${failure.javaClass.simpleName}")
-            updateMessage = getString(R.string.update_failed)
+        val staleCheckFeedback = updateCheckFeedback?.let {
+            it.generation != updateGeneration || it.channel != channelSnapshot ||
+                !checkFeedbackOwnerIsCurrent(it) || it.visit != aboutVisitEpoch
+        } == true
+        if (staleCheckFeedback) {
+            updateCheckFeedback = null
+            updateMessage = null
+        }
+        if (updateChannelControl != null && updateChannelSnapshot != channelSnapshot) {
+            updateChannelSnapshot = channelSnapshot
+            // External changes invalidate an open dialog, including an A→B→A round trip.
+            updateChannelControl?.refresh(invalidateOpenDialog = true)
+        }
+        // A result arriving after the callback's ownership check still invalidates
+        // its error here, on the main thread, when the newer revision is delivered.
+        val previousAvailable = availableUpdate
+        val owner = updateFailureOwner
+        val (latest, latestFailed) = UpdateAvailability.latestCompletionFailed(applicationContext)
+        val currentFailure = updateStage == UpdateStage.FAILED && owner != null &&
+            (owner == latest || owner.channel == latest.channel && latestFailed)
+        val staleFailure = updateStage == UpdateStage.FAILED && owner != null && !currentFailure
+        if (staleFailure) restoreCurrentUpdateSelection(applicationContext)
+        if (currentFailure) updateFailureOwner = latest
+        if (updateStage != UpdateStage.FAILED) updateFailureOwner = null
+        // READY belongs to the epoch and cached release that produced it, even
+        // after leaving About or changing the channel away and back.
+        val retiredReadySelection = retireReadySelectionIfStale()
+        val cached = UpdateAvailability.available(applicationContext, version())
+        val homeChanged = previousAvailable != cached
+        availableUpdate = cached
+        // A background result cannot replace a manual check, download or verified APK.
+        val canShowCache = updateStage == UpdateStage.IDLE || updateStage == UpdateStage.FAILED && !currentFailure ||
+            updateStage == UpdateStage.AVAILABLE
+        // A channel change may leave cache and visible stage unchanged (including READY).
+        // Rebind the local action so new clicks use the current channel; a serial also
+        // invalidates queued actions if the channel changes away and back before delivery.
+        var rowChanged = retiredChannelCheck || staleCheckFeedback || staleFailure || retiredReadySelection || page == "about" && updateRowHost != null && updateCheckControl != null &&
+            updateStage in setOf(UpdateStage.IDLE, UpdateStage.FAILED, UpdateStage.AVAILABLE, UpdateStage.READY) &&
+            updateCheckChannelSnapshot != channelSnapshot
+        if (canShowCache && cached != null && (updateStage != UpdateStage.AVAILABLE || updateRelease != cached)) {
+            updateRelease = cached
+            updateCheckFeedback = null
+            updateMessage = null
+            updateStage = UpdateStage.AVAILABLE
+            rowChanged = true
+        } else if (updateStage == UpdateStage.AVAILABLE && cached == null) {
+            updateRelease = null
+            updateStage = UpdateStage.IDLE
+            rowChanged = true
+        }
+        val viewportCandidate = if (rowChanged && page == "about" &&
+            updateStage in setOf(UpdateStage.IDLE, UpdateStage.AVAILABLE)) captureAboutViewport() else null
+        syncAboutChannelFeedback()
+        syncAboutUpdateHints()
+        val stableRefreshed = syncStableAboutSnapshot()
+        if (viewportCandidate != null) {
+            if (stableRefreshed && aboutViewportTicket === viewportCandidate) viewportCandidate.bind(stableAboutSnapshot())
+            else viewportCandidate.close()
+        }
+        if (rowChanged && page == "about" && updateRowHost != null && !stableRefreshed) {
+            refreshAboutUpdateRow()
+        } else if (rowChanged && !stableRefreshed && (page == "about" || page == "settings" && settingsCategory == SettingsCategory.ABOUT) ||
+            homeChanged && page == "home") {
             render()
         }
     }
 
-    private fun sameContent(uri: Uri, verified: File): Boolean = runCatching {
-        val copy = contentResolver.openInputStream(uri)?.use { UpdateChecksums.sha256Hex(it) }
-        copy != null && copy == UpdateChecksums.sha256Hex(verified)
-    }.getOrDefault(false)
+    private fun refreshAboutUpdateRow(preserveCheckFocus: Boolean = true) {
+        // A channel selection must never inherit an earlier check-button focus lease.
+        val host = updateRowHost ?: return
+        val focusedTag = host.findFocus()?.tag
+        val restoreCheck = preserveCheckFocus && (updateCheckControl?.hasFocus() == true || focusedTag == "update_check_action" ||
+            (host.isFocused && clearPendingUpdateCheckFocus != null))
+        if (restoreCheck && clearPendingUpdateCheckFocus == null) holdUpdateCheckFocus(host)
+        if (!restoreCheck) clearPendingUpdateCheckFocus?.invoke()
+        disposeUpdateCheckPreservingFocus(host)
+        updateCheckControl = null
+        updateCheckChannelSnapshot = null
+        updateCheckFeedbackControl?.dispose()
+        updateCheckFeedbackControl = null
+        aboutStableManualFeedbackHost = null
+        displayedStableManualFeedback = null
+        updateStatusControl?.dispose()
+        updateStatusControl = null
+        disposeAboutDownloadProgress()
+        disposeAboutInstallPanel()
+        // Avoid clamping a short viewport when checking temporarily removes the row.
+        host.minimumHeight = maxOf(host.minimumHeight, host.height)
+        host.removeAllViews()
+        val row = updateRow()
+        host.addView(row)
+        host.postDelayed({ if (updateRowHost === host && row.parent === host) host.minimumHeight = 0 }, 1_500L)
+        if (preserveCheckFocus && !restoreCheck && focusedTag != null) host.findViewWithTag<View>(focusedTag)?.requestFocus()
+    }
+
+    private fun releaseAboutRowReservation(button: View) {
+        val host = updateRowHost ?: return
+        host.post {
+            if (updateRowHost === host && button.isAttachedToWindow &&
+                generateSequence(button as View) { it.parent as? View }.any { it === host }) host.minimumHeight = 0
+        }
+    }
+
+    private fun scheduleBackgroundUpdateChecks() {
+        BackgroundUpdateScheduler.scheduleSafely(applicationContext, scheduleOpenUpdateCheck)
+    }
+
+    private fun releaseIsCurrent(release: UpdateRelease, channel: UpdateChannel): Boolean =
+        UpdateAvailability.isCurrent(applicationContext, channel, version(), release)
+
+    private fun retireReadySelectionIfStale(): Boolean {
+        val readySnapshot = updateReadyChannelSnapshot ?: return false
+        if (updateStage != UpdateStage.READY) return false
+        val selected = updateRelease
+        if (selected != null && UpdateAvailability.isCurrent(applicationContext, readySnapshot, version(), selected)) return false
+        val cached = UpdateAvailability.available(applicationContext, version())
+        cancelInstallPreparation()
+        lastInstallLaunch = null
+        updateReadyChannelSnapshot = null
+        updateRelease = cached
+        availableUpdate = cached
+        updateFile = null
+        updateSavedPath = null
+        updateSavedUri = null
+        updateCheckFeedback = null
+        updateMessage = null
+        updateStage = if (cached == null) UpdateStage.IDLE else UpdateStage.AVAILABLE
+        return true
+    }
+
+    private fun expireUpdateSelection() {
+        updateFailureOwner = null
+        updateRelease = null
+        updateFile = null
+        availableUpdate = null
+        updateCheckFeedback = null
+        updateMessage = getString(R.string.update_failed)
+        updateStage = UpdateStage.FAILED
+        refreshUpdateUi(updateGeneration)
+    }
+
+    internal var afterStableDownloadSnapshotRead: () -> Unit = {}
+
+    private fun downloadStableUpdate(control: A2uiUpdateCheckActionView, owner: StableAboutOwner, receipt: Any) {
+        if (!control.isPending("download_update", receipt) || !stableAboutCurrent(owner)) {
+            staleStableAction(control, "download_update", owner, receipt, false)
+            return
+        }
+        downloadUpdate(owner.cache, control, owner, receipt)
+    }
+
+    private fun downloadUpdate() = downloadUpdate(null)
+
+
+    private fun downloadUpdate(expected: UpdateAvailability.RenderSnapshot?,
+        control: A2uiUpdateCheckActionView? = null, owner: StableAboutOwner? = null, receipt: Any? = null) {
+        if (isFinishing || isDestroyed || updateStage != UpdateStage.AVAILABLE ||
+            !UpdateAvailability.updatesSupported(applicationContext)) {
+            if (control != null && owner != null && receipt != null)
+                staleStableAction(control, "download_update", owner, receipt, false)
+            return
+        }
+        val release = updateRelease ?: run {
+            if (control != null && owner != null && receipt != null)
+                staleStableAction(control, "download_update", owner, receipt, false)
+            return
+        }
+        if (expected != null && (expected.release != release ||
+            UpdateAvailability.renderSnapshot(applicationContext, version()) != expected)) {
+            if (control != null && owner != null && receipt != null)
+                staleStableAction(control, "download_update", owner, receipt, false)
+            return
+        }
+        if (expected != null) {
+            afterStableDownloadSnapshotRead()
+            if (control == null || owner == null || receipt == null ||
+                !control.isPending("download_update", receipt) || !stableAboutCurrent(owner)) {
+                if (control != null && owner != null && receipt != null)
+                    staleStableAction(control, "download_update", owner, receipt, false)
+                return
+            }
+        }
+        updateFailureOwner = null
+        val channelSnapshot = expected?.request?.channel ?: UpdateAvailability.channelSnapshot(applicationContext)
+        val channel = channelSnapshot.channel
+        val current = if (expected == null) releaseIsCurrent(release, channel)
+            else UpdateAvailability.renderSnapshot(applicationContext, version()) == expected
+        if (!current) {
+            if (expected == null) expireUpdateSelection()
+            else if (control != null && owner != null && receipt != null)
+                staleStableAction(control, "download_update", owner, receipt, false)
+            return
+        }
+        val originAboutVisit = owner?.visit
+        val originRequest = expected?.request
+        aboutDownloadFailure = null
+        val installedVersion = version()
+        val attempt = com.shilapi.xcertplay.update.UpdateDownloadAttempt.begin()
+        updateDownloadAttempt = attempt
+        updateStage = UpdateStage.DOWNLOADING
+        updateReadyChannelSnapshot = null
+        updateSavedPath = null
+        updateSavedUri = null
+        updateProgress = null
+        updateCheckFeedback = null
+        updateMessage = null
+        val generation = ++updateGeneration
+        downloadProgressOwner = DownloadProgressOwner(generation, channelSnapshot, release, installedVersion, attempt)
+        if (originAboutVisit != null && page == "about" && AirPlayPersistence.isPhoneBrowserMode(this) && updateRowHost != null)
+            refreshAboutDownloadResultUi(generation)
+        else render()
+        val context = applicationContext
+        fun ownsAttempt(): Boolean =
+            com.shilapi.xcertplay.update.UpdateDownloadAttempt.isCurrent(attempt) &&
+                UpdateAvailability.isCurrent(context, channelSnapshot, installedVersion, release) &&
+                com.shilapi.xcertplay.update.UpdateDownloadAttempt.isCurrent(attempt)
+        fun ownsUi(): Boolean = updateDownloadAttempt === attempt && generation == updateGeneration &&
+            !isFinishing && !isDestroyed && ownsAttempt()
+        fun failIfOwned() {
+            if (updateDownloadAttempt === attempt && generation == updateGeneration && !isFinishing && !isDestroyed) {
+                updateDownloadAttempt = null
+                com.shilapi.xcertplay.update.UpdateDownloadAttempt.invalidate(attempt)
+                updateCheckFeedback = null
+                updateMessage = getString(R.string.update_failed)
+                updateStage = UpdateStage.FAILED
+                refreshUpdateUi(generation)
+            }
+        }
+        fun rejectResultIfOwned() {
+            if (updateDownloadAttempt !== attempt || generation != updateGeneration || isFinishing || isDestroyed) return
+            updateDownloadAttempt = null
+            updateCheckFeedback = null
+            val superseded = originAboutVisit != null && page == "about" && aboutVisitActive &&
+                originAboutVisit == aboutVisitEpoch && AirPlayPersistence.isPhoneBrowserMode(this) &&
+                UpdateAvailability.renderSnapshot(context, installedVersion) != expected
+            if (superseded) {
+                restoreCurrentUpdateSelection(context)
+            } else {
+                updateMessage = getString(R.string.update_failed)
+                updateStage = UpdateStage.FAILED
+            }
+            refreshAboutDownloadResultUi(generation)
+        }
+        val worker = Runnable {
+            var directoryToClean: File? = null
+            var savedToClean: UpdateApkExport.Saved? = null
+            val decision = java.util.concurrent.atomic.AtomicInteger(0) // 0 pending, 1 accepted, 2 rejected
+            try {
+                val directory = File(context.cacheDir, "update/${java.util.UUID.randomUUID()}")
+                directoryToClean = directory
+                // Network callbacks can be frequent; only enqueue a strictly newer percentage.
+                val progressGate = com.shilapi.xcertplay.update.UpdateProgressGate()
+                val outcome = try {
+                    beforeUpdateDownload(directory)
+                    val network = InternetNetworkSelector.require(context)
+                    val checksumsFile = File(directory, UpdateCatalog.CHECKSUMS_FILE)
+                    UpdateClient.download(release.checksumsUrl, checksumsFile, network::openConnection,
+                        maxBytes = UpdateClient.MAXIMUM_CHECKSUM_BYTES) { _, _ -> }
+                    val apkFile = File(directory, release.apkName)
+                    UpdateClient.download(release.apkUrl, apkFile, network::openConnection) { written, total ->
+                        val percent = total?.takeIf { it > 0 }?.let {
+                            if (written >= it) 100 else (written * 100 / it).toInt().coerceIn(0, 100)
+                        } ?: return@download
+                        if (!progressGate.shouldPost(percent)) return@download
+                        runOnUiThread {
+                            if (ownsUi() && percent > (updateProgress ?: -1)) {
+                                updateProgress = percent
+                                if (page == "about" && AirPlayPersistence.isPhoneBrowserMode(this@DiPlayActivity)) {
+                                    syncVisibleDownloadProgress()
+                                } else refreshUpdateUi(generation)
+                            }
+                        }
+                    }
+                    if (!ownsAttempt()) throw IOException("Update selection changed")
+                    runOnUiThread {
+                        if (ownsUi()) {
+                            updateStage = UpdateStage.VERIFYING
+                            refreshAboutDownloadResultUi(generation)
+                        }
+                    }
+                    val expected = UpdateChecksums.parse(checksumsFile.readText())
+                    val actual = UpdateChecksums.sha256Hex(apkFile)
+                    if (!UpdateChecksums.matches(expected, release.apkName, actual)) {
+                        throw IOException("Checksum mismatch for ${release.apkName}")
+                    }
+                    com.shilapi.xcertplay.update.UpdateApkCompatibility.requireCompatible(
+                        packageManager, packageName, apkFile)
+                    if (!ownsAttempt()) throw IOException("Update selection changed")
+                    Result.success(apkFile)
+                } catch (error: Exception) {
+                    if (error is InterruptedException) Thread.currentThread().interrupt()
+                    directory.deleteRecursively()
+                    Result.failure<File>(error)
+                }
+                val saved = outcome.getOrNull()?.let { apk ->
+                    try {
+                        UpdateApkExport.copy(context, apk, isCurrent = ::ownsAttempt)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        null
+                    } catch (_: Exception) {
+                        // The verified private APK remains available to the installer.
+                        null
+                    }
+                }
+                savedToClean = saved
+                // The worker owns cleanup until the main thread accepts this attempt. This
+                // handshake never makes the main thread wait for a provider or filesystem.
+                val decided = java.util.concurrent.CountDownLatch(1)
+                runOnUiThread {
+                    val allowed = ownsUi()
+                    if (!decision.compareAndSet(0, if (allowed) 1 else 2)) {
+                        rejectResultIfOwned()
+                        return@runOnUiThread
+                    }
+                    try {
+                        if (!allowed) {
+                            rejectResultIfOwned()
+                            return@runOnUiThread
+                        }
+                        outcome.fold(
+                            { file ->
+                                updateRelease = release
+                                updateFile = file
+                                updateSavedPath = saved?.path
+                                updateSavedUri = saved?.uri
+                                updateReadyChannelSnapshot = channelSnapshot
+                                updateStage = UpdateStage.READY
+                                refreshUpdateUi(generation)
+                            },
+                            { failure ->
+                                Log.w("DiPlay-Update", "update download failed", failure)
+                                updateCheckFeedback = null
+                                val reason = (failure as? com.shilapi.xcertplay.update.UpdateApkRejected)?.reason
+                                    ?: R.string.update_failed
+                                val currentRequest = if (originAboutVisit != null)
+                                    UpdateAvailability.renderSnapshot(context, installedVersion).request else null
+                                if (originAboutVisit != null && originRequest != null && currentRequest == originRequest &&
+                                    page == "about" && aboutVisitActive && originAboutVisit == aboutVisitEpoch &&
+                                    AirPlayPersistence.isPhoneBrowserMode(this)) {
+                                    aboutDownloadFailure = AboutDownloadFailure(originAboutVisit, generation,
+                                        originRequest, release, installedVersion, attempt, reason)
+                                    updateMessage = null
+                                    updateStage = UpdateStage.AVAILABLE
+                                } else if (originAboutVisit != null && page == "about" && aboutVisitActive &&
+                                    originAboutVisit == aboutVisitEpoch && currentRequest != originRequest) {
+                                    // A later accepted check superseded this attempt, even if A→B→A
+                                    // completed before the main-thread preference listener ran.
+                                    restoreCurrentUpdateSelection(context)
+                                } else {
+                                    updateMessage = getString(reason)
+                                    updateStage = UpdateStage.FAILED
+                                }
+                                refreshAboutDownloadResultUi(generation)
+                            },
+                        )
+                    } finally { decided.countDown() }
+                }
+                try {
+                    if (!decided.await(30, java.util.concurrent.TimeUnit.SECONDS)) decision.compareAndSet(0, 2)
+                } catch (_: InterruptedException) {
+                    decision.compareAndSet(0, 2)
+                    Thread.currentThread().interrupt()
+                }
+                if (decision.get() == 2) {
+                    runCatching { saved?.discard?.invoke() }
+                    directory.deleteRecursively()
+                }
+
+            } catch (error: Throwable) {
+                decision.compareAndSet(0, 2)
+                if (decision.get() != 1) {
+                    runOnUiThread { failIfOwned() }
+                    runCatching { savedToClean?.discard?.invoke() }
+                    runCatching { directoryToClean?.deleteRecursively() }
+                }
+                if (error is Error) throw error
+            }
+        }
+        try {
+            updateDownloadWorker(worker)
+        } catch (error: Throwable) {
+            if (error is RuntimeException && originAboutVisit != null && originRequest != null && expected != null &&
+                ownsUi() && page == "about" && aboutVisitActive && originAboutVisit == aboutVisitEpoch &&
+                AirPlayPersistence.isPhoneBrowserMode(this) &&
+                UpdateAvailability.renderSnapshot(context, installedVersion) == expected) {
+                updateDownloadAttempt = null
+                com.shilapi.xcertplay.update.UpdateDownloadAttempt.invalidate(attempt)
+                aboutDownloadFailure = AboutDownloadFailure(originAboutVisit, generation, originRequest,
+                    release, installedVersion, null, R.string.update_failed)
+                updateCheckFeedback = null
+                updateMessage = null
+                updateStage = UpdateStage.AVAILABLE
+                refreshAboutDownloadResultUi(generation)
+            } else failIfOwned()
+            if (error is Error) throw error
+        }
+    }
+
+    private fun isInstallPageCurrent(attempt: InstallPreparation): Boolean =
+        page == attempt.page && (page != "settings" || settingsCategory == attempt.category)
+
+    private fun cancelInstallPreparation() {
+        installPreparationTimeout?.let(handler::removeCallbacks)
+        installPreparationTimeout = null
+        installPreparation = null
+    }
+
+    private fun installUpdate() {
+        if (!updateChannelHostResumed || isFinishing || isDestroyed || updateStage != UpdateStage.READY ||
+            installPreparation != null || lastInstallLaunch != null ||
+            !UpdateAvailability.updatesSupported(applicationContext)) return
+        val snapshot = updateReadyChannelSnapshot ?: return
+        if (retireReadySelectionIfStale()) { render(); return }
+        val release = updateRelease ?: return
+        val file = updateFile ?: return
+        val attempt = InstallPreparation(updateGeneration, snapshot, release, file, updateSavedUri, page, settingsCategory, aboutInstallPanel?.identity)
+        aboutInstallFailure = null
+        installPreparation = attempt
+        updateCheckFeedback = null
+        updateMessage = null
+        refreshUpdateUi(attempt.generation)
+        if (installPreparation !== attempt) return
+        val fallback = Runnable { finishInstallPreparation(attempt, null) }
+        installPreparationTimeout = fallback
+        handler.postDelayed(fallback, 3_000L)
+        val owner = java.lang.ref.WeakReference(this)
+        val context = applicationContext
+        try {
+            updateInstallWorker(Runnable {
+                val publicUri = attempt.publicUri?.takeIf {
+                    com.shilapi.xcertplay.update.UpdateInstallIo.sameContent(context, it, attempt.file)
+                }
+                owner.get()?.runOnUiThread { owner.get()?.finishInstallPreparation(attempt, publicUri) }
+            })
+        } catch (_: RuntimeException) {
+            // A stuck provider can occupy the only worker; private storage stays usable.
+            finishInstallPreparation(attempt, null)
+        }
+    }
+
+    /** Main-thread token handoff: timeout, cancellation and worker completion race only here. */
+    private fun finishInstallPreparation(attempt: InstallPreparation, publicUri: Uri?) {
+        if (installPreparation !== attempt) return
+        cancelInstallPreparation()
+        if (!updateChannelHostResumed || isFinishing || isDestroyed || updateStage != UpdateStage.READY ||
+            attempt.ownerToken != null && (!hasWindowFocus() || aboutChannelDialogOpen) ||
+            !isInstallPageCurrent(attempt) || updateGeneration != attempt.generation || updateReadyChannelSnapshot != attempt.channel ||
+            updateRelease != attempt.release || updateFile != attempt.file || updateSavedUri != attempt.publicUri ||
+            attempt.ownerToken != null && aboutInstallPanel?.identity !== attempt.ownerToken) {
+            refreshUpdateUi(updateGeneration)
+            return
+        }
+        if (!UpdateAvailability.isCurrent(applicationContext, attempt.channel, version(), attempt.release)) {
+            if (retireReadySelectionIfStale()) render()
+            return
+        }
+        val owningPanel = aboutInstallPanel?.takeIf { it.identity === attempt.ownerToken }
+        lastInstallLaunch = attempt
+        val started = try { updateInstallStart(attempt.file, publicUri) } catch (_: RuntimeException) { false }
+        if (!started && lastInstallLaunch === attempt) {
+            lastInstallLaunch = null
+            if (updateChannelHostResumed && !isFinishing && !isDestroyed && updateStage == UpdateStage.READY &&
+                (attempt.ownerToken == null || hasWindowFocus() && !aboutChannelDialogOpen) && isInstallPageCurrent(attempt) && updateGeneration == attempt.generation &&
+                updateReadyChannelSnapshot == attempt.channel && updateRelease == attempt.release &&
+                updateFile == attempt.file && updateSavedUri == attempt.publicUri &&
+                UpdateAvailability.isCurrent(applicationContext, attempt.channel, version(), attempt.release)) {
+                if (attempt.ownerToken == null && (attempt.page != "about" || !AirPlayPersistence.isPhoneBrowserMode(this)) ||
+                    owningPanel != null && aboutInstallPanel === owningPanel && owningPanel.owns(attempt)) {
+                    updateCheckFeedback = null
+                    updateMessage = getString(R.string.update_failed)
+                    if (owningPanel != null) aboutInstallFailure = attempt
+                }
+            }
+        }
+        refreshUpdateUi(attempt.generation)
+    }
+
+    private fun startInstaller(file: File, publicUri: Uri?): Boolean {
+        if (!UpdateAvailability.updatesSupported(applicationContext)) return false
+        var outcome = "preparation"
+        try {
+            val uri = publicUri ?: FileProvider.getUriForFile(this, "$packageName.update-apks", file)
+            val view = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val installers = packageManager.queryIntentActivities(view, PackageManager.MATCH_DEFAULT_ONLY).size
+            val launch = if (installers > 1) Intent.createChooser(view, null) else view
+            outcome = "${if (installers > 1) "chooser" else "direct"} uri=${if (publicUri != null) "public" else "provider"} installers=$installers"
+            startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (failure: RuntimeException) {
+            Log.w("DiPlay-Update", "install failed to start: $outcome", failure)
+            try {
+                UpdateAvailability.recordInstall(applicationContext, System.currentTimeMillis(),
+                    "$outcome failed=${failure.javaClass.simpleName}")
+            } catch (_: Exception) { /* The user-visible failure must remain available. */ }
+            return false
+        }
+        try {
+            Log.i("DiPlay-Update", "install started: $outcome")
+            UpdateAvailability.recordInstall(applicationContext, System.currentTimeMillis(), outcome)
+        } catch (_: Exception) { /* Recording is secondary to the successful launch. */ }
+        return true
+    }
+
+    /** Preserve the actual phone About viewport and other controls during a download result. */
+    private fun refreshAboutDownloadResultUi(generation: Int) {
+        if (generation != updateGeneration || isFinishing || isDestroyed) return
+        if (page == "about" && AirPlayPersistence.isPhoneBrowserMode(this) && updateRowHost != null) {
+            updateChannelControl?.refresh(invalidateOpenDialog = updateStage in setOf(UpdateStage.DOWNLOADING, UpdateStage.VERIFYING))
+            syncAboutChannelFeedback()
+            syncAboutUpdateHints()
+            refreshAboutUpdateRow(preserveCheckFocus = false)
+        } else refreshUpdateUi(generation)
+    }
 
     private fun refreshUpdateUi(generation: Int) {
         runOnUiThread {
-            if (generation != updateGeneration || isFinishing || isDestroyed || !(page == "settings" && settingsCategory == SettingsCategory.ABOUT)) return@runOnUiThread
+            if (generation != updateGeneration || isFinishing || isDestroyed ||
+                !(page == "about" || page == "settings" && settingsCategory == SettingsCategory.ABOUT)) return@runOnUiThread
+            if (page == "about" && aboutCheckGeneration == generation && aboutCheckVisit == aboutVisitEpoch &&
+                updateRowHost != null) {
+                syncAboutChannelFeedback()
+                syncAboutUpdateHints()
+                refreshAboutUpdateRow(preserveCheckFocus = aboutCheckTrigger != UpdateCheckTrigger.CHANNEL)
+                return@runOnUiThread
+            }
+            if (page == "about" && aboutInstallPanel?.refresh() == true) return@runOnUiThread
             render()
         }
     }
@@ -4293,6 +6164,7 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) onAboutViewportInput()
         if (event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP) return super.dispatchKeyEvent(event)
         val action = windowLearningPresses.filter(
             Triple(event.deviceId, event.keyCode, event.scanCode),

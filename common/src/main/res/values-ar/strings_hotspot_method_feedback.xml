@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_hotspot_method_selected">تم اختيار الطريقة.</string>
+    <string name="settings_hotspot_method_failed">تعذر إكمال تغيير الطريقة. تحقق من الاختيار وحاول مجددًا.</string>
+</resources>

@@ -1,0 +1,4 @@
+<resources>
+    <string name="settings_wired_permission_launch_failed">تعذر فتح طلب إذن الشبكة المحلية عبر USB. تحقق من قائمة الأذونات وحاول مجددًا.</string>
+    <string name="settings_location_permission_launch_failed">تعذر فتح طلب إذن الموقع. تحقق من قائمة الأذونات وحاول مجددًا.</string>
+</resources>

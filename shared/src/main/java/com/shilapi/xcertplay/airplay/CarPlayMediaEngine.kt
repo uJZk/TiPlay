@@ -141,7 +141,7 @@ class CarPlayMediaEngine(
     override fun onScreen(session: AirPlaySession, type: Int, stream: Map<String, Any?>): Int? {
         val key = outputKey(session, stream) ?: return null
         val streamKey = StreamKey(session, type)
-        Log.i(TAG, "airplay screen key connectionID=${unsignedPlistDecimal(stream["streamConnectionID"])}")
+        Log.i(TAG, "airplay screen key connectionIdPresent=${unsignedPlistDecimal(stream["streamConnectionID"]) != null}")
         val screen = ScreenStream(
             key, session::logDebug,
             receiveProbe = if (type == STREAM_TYPE_MAIN_SCREEN) CarPlayTcpProbe.controller else null,
@@ -156,7 +156,8 @@ class CarPlayMediaEngine(
                     try {
                         synchronized(outputLock) {
                             if (!isCurrent()) return
-                            Log.w(TAG, "screen stream ended type=$type reason=${cause?.message ?: "peer EOF"}")
+                            Log.w(TAG, "screen stream ended type=$type failureType=" +
+                                com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(cause))
                             // Lending the main screen may make iOS end its data connection. Keep
                             // control/audio alive; the next SETUP installs the returned screen.
                             val loan = session.screenBorrowState
@@ -220,22 +221,29 @@ class CarPlayMediaEngine(
         )
         Log.i(
             TAG,
-            "airplay audio format type=$type audioType=$audioType codec=${format.codec} " +
+            "airplay audio format type=$type audioType=${AirPlayAudioDiagnostics.audioType(stream)} codec=${format.codec} " +
                 "rate=${format.sampleRate} channels=${format.channels} " +
-                "formatBits=0x${java.lang.Long.toHexString((stream["audioFormat"] as? Number)?.toLong() ?: 0L)} " +
-                "micPort=${(stream["dataPort"] as? Number)?.toInt() ?: 0}",
+                "micPortPresent=${(stream["dataPort"] as? Number)?.toInt()?.let { it in 1..65535 } == true}",
         )
         val connectionId = stream["streamConnectionID"]
         val latencyMs = (stream["audioLatencyMs"] as? Number)?.toInt() ?: 0
         val meta = AudioMeta(type, format, connectionId, latencyMs)
         val microphone = microphoneConfig(session, type, stream, format)
         if (type == STREAM_TYPE_MAIN_AUDIO && audioType != "media") {
-            session.logDebug(
+            val safeInput = when (val input = stream["input"]) {
+                is Boolean -> input.toString()
+                is Number -> when (input.toInt()) { 0 -> "false"; 1 -> "true"; else -> "unknown" }
+                else -> "unknown"
+            }
+            session.logSensitiveDebug(
                 "Audio: setup type=$type audioType=$audioType input=${stream["input"] ?: "none"} " +
                     "micPort=${if ((stream["dataPort"] as? Number)?.toInt()?.let { it > 0 } == true) "yes" else "no"} " +
                     "microphone=${if (microphone != null) "on" else "off"} keys=${stream.keys.sorted().joinToString(",")}" +
-                    // An app call (WeChat, #718) carried vocoderInfo; the report showed only its name.
+                    // Preserve the existing private diagnostic callback for opt-in raw capture.
                     (stream["vocoderInfo"]?.let { " vocoderInfo=${it.toString().take(200)}" } ?: ""),
+                "Audio: setup type=$type audioType=${AirPlayAudioDiagnostics.audioType(stream)} input=$safeInput " +
+                    "micPortPresent=${(stream["dataPort"] as? Number)?.toInt()?.let { it in 1..65535 } == true} " +
+                    "microphone=${if (microphone != null) "on" else "off"}",
             )
         }
 
@@ -258,9 +266,11 @@ class CarPlayMediaEngine(
                 override fun onRtp(rtp: ByteArray, sample: Int) {
                     meta.position.observeRtp(sample)
                     clockProbe.observe(sample, System.nanoTime())?.let { hz ->
-                        session.logDebug(
+                        session.logSensitiveDebug(
                             "Audio: rtp clock type=$type audioType=$audioType " +
                                 "audioFormat=0x${java.lang.Long.toHexString((stream["audioFormat"] as? Number)?.toLong() ?: 0L)} " +
+                                "measuredHz=$hz microphoneClockHz=${microphone?.opusClockRate ?: "none"}",
+                            "Audio: rtp clock type=$type audioType=${AirPlayAudioDiagnostics.audioType(stream)} " +
                                 "measuredHz=$hz microphoneClockHz=${microphone?.opusClockRate ?: "none"}",
                         )
                     }
@@ -297,9 +307,11 @@ class CarPlayMediaEngine(
                     isCurrent() && pendingMicrophone[streamKey] === microphone && startNow()
                 }
                 if (started) {
-                    session.logDebug(
+                    session.logSensitiveDebug(
                         "Audio: microphone started without downlink audio type=$type audioType=$audioType " +
                             "afterMs=${MicrophoneStart.SILENT_START_MILLIS}",
+                        "Audio: microphone started without downlink audio type=$type " +
+                            "audioType=${AirPlayAudioDiagnostics.audioType(stream)} afterMs=${MicrophoneStart.SILENT_START_MILLIS}",
                     )
                 }
             }
@@ -323,7 +335,7 @@ class CarPlayMediaEngine(
         }
         val format = AudioStreamCodec.fromFormatBits((stream["audioFormat"] as? Number)?.toLong() ?: 0L, type, "media")
         if (format.codec != AudioCodecKind.AAC_LC) {
-            Log.w(TAG, "buffered audio format ${stream["audioFormat"]} is not AAC-LC; declined")
+            Log.w(TAG, "buffered audio format invalid; declined")
             return null
         }
         if (stream["ct"]?.let { it !is Number || it.toInt() != 4 } == true ||
@@ -336,7 +348,8 @@ class CarPlayMediaEngine(
             BufferedAudioStream(key, format, sink, session::logDebug, expectedPeer = peer,
                 mapNtp = session::ntpTimeNanos)
         } catch (error: Exception) {
-            Log.w(TAG, "buffered audio listener failed", error)
+            Log.w(TAG, "buffered audio listener failed type=" +
+                com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
             return null
         }
         // Validate before retiring a healthy owner. Detach its registry entries first, but
@@ -380,7 +393,7 @@ class CarPlayMediaEngine(
         }
         buffered.start()
         if (bufferedStreams[session] !== candidate) return null
-        Log.i(TAG, "buffered audio stream client=${stream["clientID"]} rate=${format.sampleRate} port=${buffered.port}")
+        Log.i(TAG, "buffered audio stream clientPresent=${stream["clientID"] != null} rate=${format.sampleRate} port=${buffered.port}")
         return linkedMapOf(
             "type" to type,
             "dataPort" to buffered.port,
@@ -425,9 +438,10 @@ class CarPlayMediaEngine(
         if (uuid != IAP_DATASTREAM_UUID) return null
         val shared = session.sharedSecret ?: return null
         val seed = unsignedPlistDecimal(stream["seed"]) ?: return null
-        session.logDebug(
+        session.logSensitiveDebug(
             "AirPlay iAP SETUP uuid=$uuid seed=$seed " +
                 "streamConnectionID=${unsignedPlistDecimal(stream["streamConnectionID"]) ?: "none"}",
+            "AirPlay iAP SETUP seedPresent=true connectionIdPresent=${unsignedPlistDecimal(stream["streamConnectionID"]) != null}",
         )
         val key = AirPlayCrypto.hkdfSha512(
             shared,
@@ -449,9 +463,11 @@ class CarPlayMediaEngine(
         val port = try {
             if (handler != null) {
                 val boundPort = bridge.listen()
-                session.logDebug(
+                session.logSensitiveDebug(
                     "AirPlay iAP tunnel listening address=" +
                         "${session.localAddress?.hostAddress ?: "wildcard"} port=$boundPort",
+                    "AirPlay iAP tunnel listening family=" +
+                        "${when (session.localAddress) { is Inet6Address -> "IPv6"; is Inet4Address -> "IPv4"; else -> "unknown" }} port=$boundPort",
                 )
                 replacePendingIapTunnel(session, PendingIapTunnel(bridge, handler))
                 boundPort
@@ -463,7 +479,8 @@ class CarPlayMediaEngine(
                         override fun onClosed(cause: Throwable?) {
                             Log.w(
                                 TAG,
-                                "iAP tunnel ended reason=${cause?.message ?: "peer EOF"}",
+                                "iAP tunnel ended failureType=" +
+                                    com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(cause),
                             )
                             session.close()
                         }
@@ -509,7 +526,14 @@ class CarPlayMediaEngine(
             shared, "DataStream-Salt$seed".toByteArray(Charsets.US_ASCII), label.toByteArray(Charsets.US_ASCII), 32,
         )
         val streamId = session.allocateVideoDataStreamId(settings = true) ?: return null
-        val channel = VideoSettingsChannel(key(DATASTREAM_OUTPUT_KEY), key(DATASTREAM_INPUT_KEY)) { session.logDebug(it) }
+        val channel = VideoSettingsChannel(key(DATASTREAM_OUTPUT_KEY), key(DATASTREAM_INPUT_KEY)) { message ->
+            val safe = when {
+                message == "video settings channel connected" -> "video settings channel connected"
+                message.startsWith("video settings channel ended:") -> "video settings channel ended"
+                else -> "video settings channel event"
+            }
+            session.logSensitiveDebug(message, safe)
+        }
         val port = channel.listen(session.localAddress ?: InetAddress.getByName("::"))
         var previous: VideoSettings? = null
         val accepted = synchronized(outputLock) {
@@ -534,7 +558,8 @@ class CarPlayMediaEngine(
         val attached = try {
             pending.handler(pending.bridge)
         } catch (error: Throwable) {
-            Log.w(TAG, "iAP tunnel relay attachment failed", error)
+            Log.w(TAG, "iAP tunnel relay attachment failed type=" +
+                com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
             false
         }
         if (!attached) {

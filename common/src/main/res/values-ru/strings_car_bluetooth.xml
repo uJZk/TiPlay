@@ -4,7 +4,7 @@
     <string name="settings_car_bluetooth_none">Не выбрано</string>
     <string name="settings_car_bluetooth_clear">Очистить выбор</string>
     <string name="settings_car_bluetooth_pair_first">Добавьте этот телефон на экране Bluetooth автомобиля. Подтвердите сопряжение на Android, затем вернитесь и выберите сопряжённый автомобиль.</string>
-    <string name="settings_car_bluetooth_not_selected">Выберите Bluetooth автомобиля для воспроизведения звука.</string>
+    <string name="settings_car_bluetooth_not_selected">Выберите Bluetooth автомобиля для звонков и Siri.</string>
     <string name="settings_car_bluetooth_disconnected">Выбранный Bluetooth автомобиля не подключён; близость устройства неизвестна.</string>
     <string name="settings_car_bluetooth_manual">Выбранный Bluetooth автомобиля не подключён. Сейчас TiPlay не может подключить его автоматически; выполните подключение со стороны автомобиля или в настройках Bluetooth Android.</string>
     <string name="settings_car_bluetooth_connect_failed">Не удалось автоматически подключить Bluetooth автомобиля; проверьте настройки Bluetooth.</string>
@@ -13,4 +13,5 @@
     <string name="settings_car_bluetooth_enable">Включите Bluetooth, чтобы выбрать автомобиль.</string>
     <string name="settings_car_bluetooth_route_unknown">Bluetooth автомобиля подключён, но Android не может подтвердить маршрут выбранного микрофона автомобиля.</string>
     <string name="settings_car_bluetooth_open_settings">Открыть настройки Bluetooth</string>
+    <string name="settings_car_bluetooth_access_unavailable">Bluetooth недоступен. Проверьте разрешения и настройки Bluetooth.</string>
 </resources>

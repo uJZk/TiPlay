@@ -64,8 +64,9 @@ class AirPlayReceiverService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        authorityOwner = serviceAuthority.acquire { updatePublishedState("starting") }
-        notifyStateListeners()
+        var stateChanged = false
+        authorityOwner = serviceAuthority.acquire { stateChanged = claimStateSilently(this) }
+        if (stateChanged) notifyStateListeners()
         deviceTrust = ReceiverDeviceTrust(AirPlayDeviceTrustStore(this), diagnostic = ::logDiagnostic)
         trustRegistration = AirPlayTrustNotifications.attach(deviceTrust)
         viewportSubscription = TeslaBrowserLink.listenViewport(this) { viewport ->
@@ -131,9 +132,13 @@ class AirPlayReceiverService : Service() {
 
     private fun active(): Boolean = !destroyed && authorityOwner?.isCurrent() == true
 
-    private fun publishCurrent(value: String) {
-        if (authorityOwner?.commit { updatePublishedState(value) } == true) notifyStateListeners()
+    private fun commitState(change: () -> Boolean) {
+        var changed = false
+        authorityOwner?.commit { changed = change() }
+        if (changed) notifyStateListeners()
     }
+
+    private fun publishCurrent(value: String) = commitState { publishOwnedSilently(this, value) }
 
     private fun stopCurrent() {
         // Service creation/destruction and this final ownership check share Android's main queue.
@@ -144,6 +149,7 @@ class AirPlayReceiverService : Service() {
         val publication = authorityOwner ?: return
         if (!active() || receiverStarted || AirPlayReceiverSettings.isDisabled(this)) return
         receiverStarted = true
+        val startup = stateSnapshot()
         logReceiverDiagnostic("stage=START_BEGIN")
         var candidate: ReceiverServer? = null
         try {
@@ -320,6 +326,7 @@ class AirPlayReceiverService : Service() {
                 return
             }
             discovery = ReceiverBonjour(receiverConfig, port, { receiver.displayConfig }, receiver.dacpDiscovery)
+            commitState { publishStartupSilently(this, startup) }
             refreshDiscovery()
             if (!active()) {
                 discovery?.close(); discovery = null
@@ -328,7 +335,6 @@ class AirPlayReceiverService : Service() {
                 return
             }
             logAppliedProfile(receiver.displayConfig, "started")
-            publishCurrent("listening")
         } catch (error: Exception) {
             candidate?.let { retired ->
                 runCatching { discovery?.close() }; discovery = null
@@ -430,18 +436,33 @@ class AirPlayReceiverService : Service() {
 
     private fun identity(): ReceiverConfig {
         val prefs = getSharedPreferences("tiplay_airplay_receiver", MODE_PRIVATE)
-        val private = prefs.getString("private", null)
-        val public = prefs.getString("public", null)
-        val pairing = prefs.getString("pairing", null)
-        val identity = if (private != null && public != null && pairing != null) {
-            AirPlayIdentity(Base64.decode(private, Base64.NO_WRAP), Base64.decode(public, Base64.NO_WRAP), pairing)
-        } else AirPlayIdentity.generate().also {
-            prefs.edit().putString("private", Base64.encodeToString(it.privateKey, Base64.NO_WRAP))
-                .putString("public", Base64.encodeToString(it.publicKey, Base64.NO_WRAP)).putString("pairing", it.pairingId).apply()
+        // Service instances can overlap during replacement. Generate and persist
+        // the complete identity under one process-wide lock before publishing it.
+        val (identity, deviceId) = synchronized(receiverIdentityLock) {
+            val private = prefs.getString("private", null)
+            val public = prefs.getString("public", null)
+            val pairing = prefs.getString("pairing", null)
+            val existingDevice = prefs.getString("device", null)
+            val generatedIdentity = private == null || public == null || pairing == null
+            val identity = if (!generatedIdentity) {
+                AirPlayIdentity(Base64.decode(private!!, Base64.NO_WRAP), Base64.decode(public!!, Base64.NO_WRAP), pairing!!)
+            } else AirPlayIdentity.generate()
+            val device = existingDevice ?: ByteArray(6).also {
+                SecureRandom().nextBytes(it); it[0] = ((it[0].toInt() or 2) and 0xfe).toByte()
+            }.joinToString(":") { "%02X".format(it.toInt() and 255) }
+            if (generatedIdentity || existingDevice == null || receiverIdentityPersistencePending) {
+                // commit() can update memory even on disk failure. Retry that same
+                // in-memory identity before allowing any later service to use it.
+                receiverIdentityPersistencePending = true
+                check(prefs.edit()
+                    .putString("private", if (generatedIdentity) Base64.encodeToString(identity.privateKey, Base64.NO_WRAP) else private)
+                    .putString("public", if (generatedIdentity) Base64.encodeToString(identity.publicKey, Base64.NO_WRAP) else public)
+                    .putString("pairing", if (generatedIdentity) identity.pairingId else pairing)
+                    .putString("device", device).commit()) { "Unable to persist AirPlay receiver identity" }
+                receiverIdentityPersistencePending = false
+            }
+            identity to device
         }
-        val deviceId = prefs.getString("device", null) ?: ByteArray(6).also {
-            SecureRandom().nextBytes(it); it[0] = ((it[0].toInt() or 2) and 0xfe).toByte()
-        }.joinToString(":") { "%02X".format(it.toInt() and 255) }.also { prefs.edit().putString("device", it).apply() }
         val viewport = TeslaBrowserLink.receiverViewportSnapshot(this)
         val size = TeslaBrowserCanvas.sizeFor(viewport)
         val capabilities = viewport?.videoCapabilities
@@ -468,6 +489,7 @@ class AirPlayReceiverService : Service() {
 
     private fun refreshDiscovery() {
         if (!active()) return
+        val observed = stateSnapshot()
         try {
             server?.updateAudioFormats(TeslaBrowserLink.audioCapabilities()?.formats ?: 0L)
             server?.displayConfig?.let { current ->
@@ -478,24 +500,18 @@ class AirPlayReceiverService : Service() {
                 logAppliedProfile(current, "updated")
             }
             val advertised = discovery?.refresh(::updateMulticastLock) == true
-            if (!advertised && state == "listening") publishCurrent("no-network")
-            else if (advertised && state == "no-network") publishCurrent("listening")
+            commitState { publishDiscoverySilently(this, observed, if (advertised) "listening" else "no-network") }
         } catch (error: Exception) {
             if (active()) {
                 logDiagnostic("receiver stage=DISCOVERY_FAILED exception=${error.javaClass.simpleName} errorText=${DiagnosticErrorText.describe(error)}")
-                publishCurrent("discovery-failed")
+                commitState { publishDiscoverySilently(this, observed, "discovery-failed") }
             }
         }
     }
 
     override fun onDestroy() {
-        var stoppedPublished = false
-        authorityOwner?.retire {
-            if (state !in setOf("failed", "permission", "discovery-failed")) {
-                updatePublishedState("stopped")
-                stoppedPublished = true
-            }
-        }
+        var retired: StateSnapshot? = null
+        authorityOwner?.retire { retired = retireState(this) }
         settingsSubscription?.close(); settingsSubscription = null
         viewportSubscription?.close(); viewportSubscription = null
         trustRegistration?.close(); trustRegistration = null
@@ -514,9 +530,9 @@ class AirPlayReceiverService : Service() {
             server = null
             bluetoothDiscovery?.close(); bluetoothDiscovery = null
             discovery?.close(); discovery = null
+            finishState(this@AirPlayReceiverService, retired)
         }
         worker.shutdown()
-        if (stoppedPublished) notifyStateListeners()
         super.onDestroy()
     }
 
@@ -529,27 +545,82 @@ class AirPlayReceiverService : Service() {
     companion object {
         private val serviceAuthority = AirPlayReceiverServiceAuthority()
         private val receiverInstances = java.util.concurrent.atomic.AtomicLong()
+        private val receiverIdentityLock = Any()
+        private var receiverIdentityPersistencePending = false // receiverIdentityLock
         private const val CHANNEL = "tiplay_airplay_receiver"
-        internal data class StateSnapshot(val state: String, val revision: Long)
-        private val publishedState = java.util.concurrent.atomic.AtomicReference(StateSnapshot("stopped", 0))
-        val state: String get() = publishedState.get().state
-        internal fun stateSnapshot(): StateSnapshot = publishedState.get()
+        // revision counts every event; transition counts only changes of state so
+        // repeated listening events cannot starve an in-flight discovery result.
+        internal data class StateSnapshot(val state: String, val revision: Long, val transition: Long) {
+            fun next(value: String) = StateSnapshot(value, revision + 1,
+                transition + if (value == state) 0 else 1)
+        }
+        private data class Publication(val owner: Any?, val active: Boolean, val snapshot: StateSnapshot)
+        private val publishedState = java.util.concurrent.atomic.AtomicReference(Publication(null, false, StateSnapshot("stopped", 0, 0)))
+        val state: String get() = publishedState.get().snapshot.state
+        internal fun stateSnapshot(): StateSnapshot = publishedState.get().snapshot
         private val stateListeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
         internal fun listenState(listener: () -> Unit): AutoCloseable {
             stateListeners.add(listener)
             return AutoCloseable { stateListeners.remove(listener) }
         }
-        /** Tests inject public status without creating a foreground Service; runtime uses its owner. */
-        internal fun publish(value: String) {
-            updatePublishedState(value)
-            notifyStateListeners()
+        // CAS is separate from notification so authority callbacks never notify under its monitor.
+        private fun updateStateSilently(change: (Publication) -> Publication?): Boolean {
+            while (true) {
+                val current = publishedState.get()
+                val next = change(current) ?: return false
+                if (publishedState.compareAndSet(current, next)) return current.snapshot !== next.snapshot
+            }
         }
-        private fun updatePublishedState(value: String) {
-            // Repeated labels are distinct events: a later failure can belong to a new cast.
-            publishedState.updateAndGet { StateSnapshot(value, it.revision + 1) }
+        private fun notifyIfChanged(changed: Boolean) {
+            if (changed) notifyStateListeners()
         }
-        private fun notifyStateListeners() {
-            stateListeners.forEach { it() }
+        private fun notifyStateListeners() { stateListeners.forEach { it() } }
+
+        private fun claimStateSilently(owner: Any) = updateStateSilently {
+            Publication(owner, true, it.snapshot.next("starting"))
         }
+        internal fun claimState(owner: Any) = notifyIfChanged(claimStateSilently(owner))
+
+        private fun publishOwnedSilently(owner: Any, value: String) = updateStateSilently {
+            if (it.owner !== owner || !it.active) null
+            else Publication(owner, true, it.snapshot.next(value))
+        }
+        internal fun publishOwned(owner: Any, value: String) = notifyIfChanged(publishOwnedSilently(owner, value))
+
+        private fun publishStartupSilently(owner: Any, observed: StateSnapshot) = updateStateSilently {
+            if (it.owner !== owner || !it.active || it.snapshot !== observed ||
+                observed.state !in setOf("starting", "failed", "permission", "stopped")) null
+            else Publication(owner, true, observed.next("listening"))
+        }
+        internal fun publishStartup(owner: Any, observed: StateSnapshot) =
+            notifyIfChanged(publishStartupSilently(owner, observed))
+
+        internal fun retireState(owner: Any): StateSnapshot? {
+            while (true) {
+                val current = publishedState.get()
+                if (current.owner !== owner || !current.active) return null
+                if (publishedState.compareAndSet(current, Publication(owner, false, current.snapshot))) return current.snapshot
+            }
+        }
+        internal fun finishState(owner: Any, observed: StateSnapshot?) = notifyIfChanged(updateStateSilently {
+            if (observed == null || it.owner !== owner || it.active || it.snapshot !== observed) null else {
+                val terminal = observed.state in setOf("failed", "permission", "discovery-failed")
+                Publication(null, false, if (terminal) observed else observed.next("stopped"))
+            }
+        })
+
+        private fun publishDiscoverySilently(owner: Any, observed: StateSnapshot, value: String) = updateStateSilently {
+            if (it.owner !== owner || !it.active || it.snapshot.transition != observed.transition ||
+                it.snapshot.state != observed.state || (observed.state == value && value != "discovery-failed") ||
+                observed.state !in setOf("listening", "no-network", "discovery-failed")) null
+            else Publication(owner, true, it.snapshot.next(value))
+        }
+        internal fun publishDiscovery(owner: Any, observed: StateSnapshot, value: String) =
+            notifyIfChanged(publishDiscoverySilently(owner, observed, value))
+
+        // Test and component harness helper; production writes carry their service owner.
+        internal fun publish(value: String) = notifyIfChanged(updateStateSilently {
+            Publication(it.owner, it.active, it.snapshot.next(value))
+        })
     }
 }

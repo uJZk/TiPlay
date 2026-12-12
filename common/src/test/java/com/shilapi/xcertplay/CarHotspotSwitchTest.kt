@@ -68,6 +68,8 @@ class CarHotspotSwitchTest {
     }
 
     @After fun tearDown() {
+        // Tests that invoke onResume directly must also release its diagnostic host.
+        DiagnosticLogActions.hostPaused(activity)
         Grant.release.countDown()
         Grant.worker?.join(3_000)
         StatusCheck.workers.forEach { it.join(3_000) }

@@ -185,6 +185,10 @@ class AirPlaySession(
 
     internal fun logDebug(message: String) = debugLog(message)
 
+    /** Preserve private diagnostics while accepting only the caller's safe summary for logcat. */
+    internal fun logSensitiveDebug(message: String, systemMessage: String) =
+        debugSensitiveLog(message, systemMessage)
+
     internal fun videoFrameRendered() {
         if (!closed.get()) listener.onVideoFrameRendered(this)
     }
@@ -240,7 +244,7 @@ class AirPlaySession(
         try {
             media.onSessionClosed(this)
         } catch (error: Exception) {
-            Log.w(TAG, "airplay media stream teardown failed", error)
+            Log.w(TAG, "airplay media stream teardown failed type=" + com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
         }
         audioSetups.close()
         if (recorded) {
@@ -529,7 +533,7 @@ class AirPlaySession(
             true
         } catch (error: Exception) {
             if (borrowed != null) recordCommandResults(commandResults.failed(generation, cseq))
-            Log.w(TAG, "airplay event command failed type=${command["type"]}", error)
+            Log.w(TAG, "airplay event command failed type=" + com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
             if (eventSocket === socket && eventGeneration == generation)
                 close(CarPlayConnectionCloseReason.EVENT_SEND_FAILED)
             false
@@ -555,12 +559,7 @@ class AirPlaySession(
         val sent = sendHidReport(AirPlayHid.TOUCH_HID_UID, report)
         if (sent) com.shilapi.xcertplay.media.TouchLatencyProbe.onTouchSent(sendStartNs, System.nanoTime() - sendStartNs)
         if (sent && firstTouchSendLogged.compareAndSet(false, true)) {
-            val first = scaled.firstOrNull()
-            Log.i(
-                TAG,
-                "airplay touch report sent contacts=${scaled.size} first=" +
-                    "(${first?.x},${first?.y},down=${first?.down}) report=${report.toHexString()}",
-            )
+            Log.i(TAG, "airplay touch report sent contacts=${scaled.size} reportBytes=${report.size}")
         } else if (!sent && touchSendFailureLogged.compareAndSet(false, true)) {
             Log.w(TAG, "airplay touch dropped: event channel is not ready")
         }
@@ -676,7 +675,7 @@ class AirPlaySession(
                     } catch (error: Exception) {
                         closeReason = "control decrypt failed: ${error.message ?: error.javaClass.simpleName}"
                         closeBoundary = CarPlayConnectionCloseReason.CONTROL_DECRYPT_FAILED
-                        Log.e(TAG, "airplay $closeReason encrypted=${encBuf.size}", error)
+                        Log.e(TAG, "airplay control decrypt failed encrypted=${encBuf.size} type=" + com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
                         break
                     }
                     encBuf = decrypted.rest
@@ -714,8 +713,9 @@ class AirPlaySession(
                     val showInDebugOverlay =
                         !path.endsWith("/feedback") &&
                             !(request.method == "POST" && path.endsWith("/command"))
-                    debugLog(
+                    debugSensitiveLog(
                         "airplay rx ${request.method} ${request.path} cseq=$cseq body=${request.body.size}",
+                        AirPlayControlDiagnostics.request(request.method, request.path, request.body.size),
                         showInDebugOverlay,
                     )
                     if (showInDebugOverlay) debugLog(
@@ -733,15 +733,14 @@ class AirPlaySession(
                             discovery.response
                         } else handle(request)
                     } catch (error: Exception) {
-                        Log.e(
-                            TAG,
-                            "airplay handler failed ${request.method} ${request.path} cseq=$cseq",
-                            error,
-                        )
+                        Log.e(TAG, "airplay handler failed " +
+                            AirPlayControlDiagnostics.request(request.method, request.path, request.body.size) +
+                            " type=" + com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
                         RtspMessage.Response(status = 500)
                     }
-                    debugLog(
+                    debugSensitiveLog(
                         "airplay tx status=${response.status ?: 200} cseq=$cseq body=${response.body.size}",
+                        "airplay tx status=${response.status ?: 200} bodyBytes=${response.body.size}",
                         showInDebugOverlay,
                     )
                     if (showInDebugOverlay) debugLog(
@@ -763,9 +762,10 @@ class AirPlaySession(
         } catch (error: Exception) {
             closeReason = "control I/O failed: ${error.message ?: error.javaClass.simpleName}"
             closeBoundary = CarPlayConnectionCloseReason.CONTROL_IO_FAILED
-            if (!closed.get()) Log.e(TAG, "airplay $closeReason", error)
+            if (!closed.get()) Log.e(TAG, "airplay control I/O failed type=" + com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
         } finally {
-            debugLog("airplay control closing reason=$closeReason activeStreams=$activeStreams")
+            debugSensitiveLog("airplay control closing reason=$closeReason activeStreams=$activeStreams",
+                "airplay control closing boundary=$closeBoundary activeStreamCount=${activeStreams.size}")
             close(closeBoundary)
         }
     }
@@ -806,7 +806,9 @@ class AirPlaySession(
                 return RtspMessage.Response(status = 501, statusText = "Not Implemented")
             }
             val response = media.onBufferedAudioControl(this, request.method, body)
-            if (request.method != "GETANCHOR") debugLog("airplay ${request.method} $body -> ${response ?: "ok"}")
+            if (request.method != "GETANCHOR") debugSensitiveLog(
+                "airplay ${request.method} $body -> ${response ?: "ok"}",
+                "airplay buffered audio control received responsePresent=${response != null}")
             return if (response == null) RtspMessage.Response(status = 200) else RtspMessage.Response(
                 headers = mapOf("Content-Type" to PLIST_CONTENT_TYPE),
                 body = BplistCodec.encode(response),
@@ -836,7 +838,8 @@ class AirPlaySession(
                     } catch (_: Exception) {
                         "<unparseable ${request.body.size} bytes>"
                     }
-                    debugLog("airplay /info request=$requestInfo")
+                    debugSensitiveLog("airplay /info request=$requestInfo",
+                        "airplay /info request bodyBytes=${request.body.size}")
                 }
                 Log.i(
                     TAG,
@@ -847,7 +850,8 @@ class AirPlaySession(
                 debugLog(AirPlayAudioDiagnostics.info(config, info))
                 debugLog("airplay /info videoInCar=${config.videoInCar} negotiated=$videoPlaybackNegotiated " +
                     "videoPlaybackInfo=${info.containsKey("videoPlaybackInfo")} videoPlaybackAllowed=$videoPlaybackAllowed")
-                debugLog("airplay /info displays=${info["displays"]}")
+                debugSensitiveLog("airplay /info displays=${info["displays"]}",
+                    "airplay /info displayCount=${(info["displays"] as? List<*>)?.size ?: 0}")
                 RtspMessage.Response(
                     headers = mapOf("Content-Type" to PLIST_CONTENT_TYPE),
                     body = BplistCodec.encode(info),
@@ -873,7 +877,7 @@ class AirPlaySession(
         try {
             media.onSetupResponseSent(this)
         } catch (error: Exception) {
-            Log.w(TAG, "airplay SETUP response callback failed", error)
+            Log.w(TAG, "airplay SETUP response callback failed type=" + com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
         }
         reapplyClusterContent()
     }
@@ -884,7 +888,19 @@ class AirPlaySession(
         try {
             listener.onDebugLog(message)
         } catch (error: Exception) {
-            Log.w(TAG, "debug log callback failed", error)
+            Log.w(TAG, "debug log callback failed type=" + com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
+        }
+    }
+
+    /** Raw protocol metadata remains available to the diagnostic callback, never to logcat. */
+    private fun debugSensitiveLog(message: String, systemMessage: String, uiVisible: Boolean = true) {
+        Log.i(TAG, systemMessage)
+        if (!uiVisible) return
+        try {
+            listener.onDebugLog(message)
+        } catch (error: Exception) {
+            Log.w(TAG, "debug log callback failed type=" +
+                com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
         }
     }
 
@@ -892,7 +908,8 @@ class AirPlaySession(
         try {
             listener.onDebugLog("TRACE $message")
         } catch (error: Exception) {
-            Log.w(TAG, "trace log callback failed", error)
+            Log.w(TAG, "trace log callback failed type=" +
+                com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
         }
     }
 
@@ -900,14 +917,16 @@ class AirPlaySession(
         val dict = try {
             asMap(BplistCodec.decode(request.body)) ?: return RtspMessage.Response(status = 400)
         } catch (error: Exception) {
-            Log.e(TAG, "airplay SETUP plist decode failed body=${request.body.size}", error)
+            Log.e(TAG, "airplay SETUP plist decode failed bodyBytes=${request.body.size} type=" + com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
             return RtspMessage.Response(status = 400)
         }
-        debugLog("airplay SETUP keys=${dict.keys.sorted()}")
+        debugSensitiveLog("airplay SETUP keys=${dict.keys.sorted()}",
+            "airplay SETUP fieldCount=${dict.size}")
         val streams = dict["streams"] as? List<*>
         if (streams != null) {
             val responseStreams = handleStreams(streams)
-            debugLog("airplay SETUP response streams=$responseStreams")
+            debugSensitiveLog("airplay SETUP response streams=$responseStreams",
+                "airplay SETUP response streamCount=${responseStreams.size}")
             val body = BplistCodec.encode(linkedMapOf("streams" to responseStreams))
             trace("airplay SETUP response bplistHex=${body.toHex()}")
             return RtspMessage.Response(headers = mapOf("Content-Type" to PLIST_CONTENT_TYPE), body = body)
@@ -937,7 +956,12 @@ class AirPlaySession(
         val deviceId = string(dict["deviceID"])
         val wifiMac = string(dict["macAddress"]).lowercase()
         val model = string(dict["model"])
-        debugLog(AirPlayPeerDiagnostics.summary(model, string(dict["osVersion"]), string(dict["sourceVersion"])))
+        debugSensitiveLog(
+            AirPlayPeerDiagnostics.summary(model, string(dict["osVersion"]), string(dict["sourceVersion"])),
+            "Phone display peer modelReported=${model.isNotEmpty()} " +
+                "osVersionReported=${string(dict["osVersion"]).isNotEmpty()} " +
+                "sourceVersionReported=${string(dict["sourceVersion"]).isNotEmpty()}",
+        )
         if (deviceId.isNotEmpty()) deviceBtMac = deviceId
         if (name.isNotEmpty() || deviceId.isNotEmpty() || wifiMac.isNotEmpty()) {
             listener.onDeviceInfo(this, AirPlayDeviceInfo(name, deviceId, wifiMac, model))
@@ -968,7 +992,8 @@ class AirPlaySession(
         for (entry in streams) {
             val stream = asMap(entry) ?: continue
             val type = long(stream["type"])?.toInt() ?: continue
-            debugLog("airplay SETUP stream type=$type payload=$stream")
+            debugSensitiveLog("airplay SETUP stream type=$type payload=$stream",
+                "airplay SETUP stream type=$type")
             when (type) {
                 STREAM_TYPE_MAIN_SCREEN, STREAM_TYPE_ALT_SCREEN -> {
                     val primary = type == STREAM_TYPE_MAIN_SCREEN
@@ -1049,7 +1074,8 @@ class AirPlaySession(
         }
         val type = string(body["type"])
         val params = asMap(body["params"]) ?: emptyMap()
-        debugLog("airplay command type=$type keys=${params.keys.sorted()}")
+        debugSensitiveLog("airplay command type=$type keys=${params.keys.sorted()}",
+            "airplay command received fieldCount=${params.size}")
         if (type == "modesChanged") {
             audioModes.onModesChanged(params)
             logAudioModes()
@@ -1095,9 +1121,11 @@ class AirPlaySession(
             .filter { (it["type"] as? Number)?.toLong() == STREAM_TYPE_DATA.toLong() }
             .mapNotNull { (it["streamID"] as? Number)?.toLong()?.takeIf { id -> id > 0 } }
 
-        debugLog(
+        debugSensitiveLog(
             "airplay TEARDOWN types=${types ?: "all"} activeBefore=$activeStreams " +
                 "body=${request.body.size} bytes payload=$decodedBody",
+            "airplay TEARDOWN all=${types == null} streamTypeCount=${types?.size ?: 0} " +
+                "activeStreamCount=${activeStreams.size} bodyBytes=${request.body.size}",
         )
         trace("airplay TEARDOWN raw${request.body.size}Hex=${request.body.toHex()}")
 
@@ -1258,7 +1286,8 @@ class AirPlaySession(
             // Avoid Nagle coalescing on this interactive event connection: small HID/event writes
             // need not wait for earlier unacknowledged data.
             socket.tcpNoDelay = true
-            debugLog("airplay event connection accepted from ${socket.remoteSocketAddress} noDelay=${socket.tcpNoDelay}")
+            debugSensitiveLog("airplay event connection accepted from ${socket.remoteSocketAddress} noDelay=${socket.tcpNoDelay}",
+                "airplay event connection accepted noDelay=${socket.tcpNoDelay}")
             val shared = pairVerify.shared
             if (shared == null) {
                 Log.e(TAG, "airplay event rejected: pair-verify shared secret unavailable")
@@ -1315,7 +1344,7 @@ class AirPlaySession(
             runEventRead(socket, cipher, generation)
         } catch (error: Exception) {
             if (!closed.get()) {
-                Log.e(TAG, "airplay event accept failed", error)
+                Log.e(TAG, "airplay event accept failed type=" + com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
                 closeForEventAcceptFailure(server, CarPlayConnectionCloseReason.EVENT_ACCEPT_FAILED)
             }
         } finally {
@@ -1364,7 +1393,7 @@ class AirPlaySession(
                     cipher.decrypt(encrypted)
                 } catch (error: Exception) {
                     closeBoundary = CarPlayConnectionCloseReason.EVENT_DECRYPT_FAILED
-                    Log.e(TAG, "airplay event decrypt failed encrypted=${encrypted.size}", error)
+                    Log.e(TAG, "airplay event decrypt failed encrypted=${encrypted.size} type=" + com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
                     break
                 }
                 encrypted = decrypted.rest
@@ -1379,15 +1408,17 @@ class AirPlaySession(
                             recordCommandResults(commandResults.response(generation, message))
                             return@synchronized
                         }
-                        debugLog(
+                        debugSensitiveLog(
                             "airplay event rx ${message.method} ${message.path} cseq=${message.headers["cseq"] ?: "-"} body=${message.body.size}",
+                            "airplay event rx " + AirPlayControlDiagnostics.request(message.method, message.path, message.body.size),
                         )
                         val reply = try {
                             if (message.method == "POST" && message.path.lowercase().endsWith("/command")) {
                                 handleCommand(message)
                             } else RtspMessage.Response(status = 200)
                         } catch (error: Exception) {
-                            Log.e(TAG, "airplay event command failed", error)
+                            Log.e(TAG, "airplay event command failed type=" +
+                                com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
                             RtspMessage.Response(status = 500)
                         }
                         val response = RtspMessage.buildResponse(message, reply)
@@ -1407,7 +1438,7 @@ class AirPlaySession(
             }
         } catch (error: Exception) {
             closeBoundary = CarPlayConnectionCloseReason.EVENT_IO_FAILED
-            if (!closed.get()) Log.e(TAG, "airplay event read failed", error)
+            if (!closed.get()) Log.e(TAG, "airplay event read failed type=" + com.shilapi.xcertplay.diagnostics.DiagnosticErrorText.types(error))
         } finally {
             debugLog("airplay event connection closed")
             // The old reader may finish after a replacement SETUP installs another event socket.

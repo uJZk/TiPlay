@@ -27,6 +27,8 @@
     <string name="settings_hotspot_shizuku_not_running">Shizuku が動作していません。スマートフォンの再起動後は、ワイヤレスデバッグ（Wi-Fi が必要）またはパソコンから USB で起動してください。</string>
     <string name="settings_hotspot_shizuku_permission">Shizuku はまだ TiPlay を許可していません。</string>
     <string name="settings_hotspot_shizuku_allow">Shizuku で TiPlay を許可</string>
+    <string name="settings_hotspot_shizuku_request_failed">Shizuku の認証を開始できませんでした。もう一度お試しください。</string>
+    <string name="settings_hotspot_shizuku_result_unknown">Shizuku の認証結果を確認できませんでした。もう一度お試しください。</string>
     <string name="settings_hotspot_shizuku_denied">Shizuku が TiPlay を許可しませんでした。Shizuku アプリで許可してから戻ってください。</string>
     <string name="settings_hotspot_shizuku_blocked">このスマートフォンでは Shizuku によるアドレスの変更ができません。他の方法を選んでください。</string>
     <string name="settings_hotspot_shizuku_left">Shizuku で追加したアドレスを削除できません。ホットスポットを再起動すると削除されます。</string>
@@ -38,5 +40,6 @@
     <string name="settings_hotspot_vpn_wired">有線 CarPlay が VPN を使用中です。その接続が終了するとアドレス用 VPN が起動します。</string>
     <string name="settings_hotspot_vpn_revoked">Android の設定または別の VPN アプリにより VPN がオフになりました。</string>
     <string name="settings_hotspot_vpn_failed">VPN を起動できませんでした。TiPlay を開くか接続すると再試行します。繰り返し失敗する場合は他の方法を選んでください。</string>
+    <string name="settings_hotspot_vpn_permission_check_failed">VPN の認証を確認できませんでした。もう一度お試しください。</string>
     <string name="settings_hotspot_vpn_no_consent_screen">このスマートフォンでは Android の VPN 権限画面を表示できません。</string>
 </resources>

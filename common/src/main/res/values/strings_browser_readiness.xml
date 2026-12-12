@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_browser_connected">Browser connected</string>
+    <string name="settings_browser_video_probing">Browser connected, checking video</string>
+    <string name="settings_browser_video_unsupported">Browser connected, CarPlay video unavailable</string>
+    <string name="settings_airplay_mirror_codec_unavailable">Browser connected, AirPlay mirroring unavailable.</string>
+</resources>

@@ -37,6 +37,16 @@ class LocalNetworkPermissionTest {
         assertFalse(LocalNetworkPermission.applies(37, 37) { false })
     }
 
+    @Test fun connectionPermissionsRespectPlatformDefinitionAndTarget() {
+        val local = listOf(LocalNetworkPermission.PERMISSION)
+        var checks = 0
+        assertEquals(local, LocalNetworkPermission.requiredForConnection(37, 37) { checks++; true })
+        assertEquals(emptyList<String>(), LocalNetworkPermission.requiredForConnection(37, 37) { checks++; false })
+        assertEquals(emptyList<String>(), LocalNetworkPermission.requiredForConnection(37, 36) { checks++; true })
+        assertEquals(emptyList<String>(), LocalNetworkPermission.requiredForConnection(36, 37) { checks++; true })
+        assertEquals(2, checks)
+    }
+
     @Test fun thePlatformDefinitionIsCheckedOnceAndCached() {
         assertFalse("Robolectric's platform does not define it", LocalNetworkPermission.isDefined(context))
         LocalNetworkPermission.resetForTest()

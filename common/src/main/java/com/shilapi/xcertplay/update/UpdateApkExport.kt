@@ -8,47 +8,65 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
+import java.nio.file.Files
+import java.util.UUID
 
-/** Copies a verified APK where a file manager can reach it, for head units that cannot use the system installer. */
+/** Copies a verified APK where a file manager can reach it. */
 internal object UpdateApkExport {
     private const val APK_MIME = "application/vnd.android.package-archive"
     private val DOWNLOADS_DIRECTORY = "${Environment.DIRECTORY_DOWNLOADS}/TiPlay"
 
-    /** [path] is shown to the driver. [uri] is set only for a MediaStore copy that file managers can open. */
-    class Saved(val path: String, val uri: Uri?)
+    /** Only the owner can discard this newly created copy; existing exports are untouched. */
+    class Saved(val path: String, val uri: Uri?, internal val discard: () -> Unit = {})
 
-    /** Returns null when no public copy could be made. */
-    fun copy(context: Context, apk: File): Saved? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                return copyToDownloads(context.contentResolver, apk)
-            } catch (_: Exception) {
-                // Fall through: some head units ship without a working Downloads provider.
+    fun copy(context: Context, apk: File, isCurrent: () -> Boolean = { true }): Saved? {
+        val source = apk.inputStream()
+        try {
+            if (!isCurrent()) return null
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try { return copyToDownloads(context.contentResolver, apk, source, isCurrent) }
+                catch (error: InterruptedException) { throw error }
+                catch (_: Exception) { /* Some firmware has no usable Downloads provider. */ }
             }
-        }
-        return try {
-            val directory = File(context.getExternalFilesDir(null) ?: return null, "update")
-            Saved(copyToDirectory(directory, apk).absolutePath, null)
-        } catch (_: Exception) {
-            null
-        }
+            if (!isCurrent()) return null
+            return try {
+                source.channel.position(0)
+                val directory = File(context.getExternalFilesDir(null) ?: return null, "update")
+                copyDirectoryWorker(directory, apk, source, isCurrent)
+            } catch (error: InterruptedException) { throw error }
+            catch (_: Exception) { null }
+        } finally { runCatching { source.close() } }
     }
 
-    private fun copyToDirectory(directory: File, apk: File): File {
+    internal fun copyToDirectory(directory: File, apk: File, isCurrent: () -> Boolean,
+                                 afterCopy: () -> Unit = {}): Saved? =
+        apk.inputStream().use { copyDirectoryWorker(directory, apk, it, isCurrent, afterCopy) }
+
+    private fun copyDirectoryWorker(directory: File, apk: File, source: FileInputStream, allowed: () -> Boolean,
+                                    afterCopy: () -> Unit = {}): Saved? {
         if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Update storage is unavailable")
-        // Keep only the newest APK so a long-lived head unit does not collect old releases.
-        directory.listFiles()?.filter { it.isFile && it.name != apk.name }?.forEach { it.delete() }
-        return apk.copyTo(File(directory, apk.name), overwrite = true)
+        val stage = File.createTempFile(".update-", ".pending", directory)
+        val target = File(directory, "${apk.nameWithoutExtension}-${UUID.randomUUID()}.apk")
+        var moved = false
+        var keep = false
+        try {
+            stage.outputStream().use { source.copyTo(it) }
+            afterCopy()
+            if (!allowed()) return null
+            Files.move(stage.toPath(), target.toPath())
+            moved = true
+            if (!allowed()) return null
+            keep = true
+            return Saved(target.absolutePath, null) { target.delete() }
+        } finally {
+            stage.delete()
+            if (moved && !keep) target.delete()
+        }
     }
 
-    private fun copyToDownloads(resolver: ContentResolver, apk: File): Saved {
-        // Only entries created by this app are visible to these queries, so other apps' files are safe.
-        resolver.delete(
-            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-            "${MediaStore.Downloads.RELATIVE_PATH}=? AND ${MediaStore.Downloads.MIME_TYPE}=?",
-            arrayOf("$DOWNLOADS_DIRECTORY/", APK_MIME),
-        )
+    private fun copyToDownloads(resolver: ContentResolver, apk: File, source: FileInputStream, allowed: () -> Boolean): Saved? {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, apk.name)
             put(MediaStore.Downloads.MIME_TYPE, APK_MIME)
@@ -57,21 +75,25 @@ internal object UpdateApkExport {
         }
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw IOException("Downloads could not create the update")
+        var keep = false
         try {
+            if (!allowed()) return null
             val output = resolver.openOutputStream(uri, "wt") ?: throw IOException("Update destination is unavailable")
-            apk.inputStream().use { input -> output.use { input.copyTo(it) } }
-            val published = resolver.update(uri, ContentValues().apply {
-                put(MediaStore.Downloads.IS_PENDING, 0)
-            }, null, null)
-            if (published != 1) throw IOException("Downloads could not publish the update")
-            // MediaStore renames on a name clash, so report the name it actually stored.
+            output.use { source.copyTo(it) }
+            if (!allowed()) return null
+            // Resolve the actual filename while the item is still pending, so a
+            // blocked query does not unnecessarily leave an old export visible.
             val name = resolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0) else null
             } ?: apk.name
-            return Saved("$DOWNLOADS_DIRECTORY/$name", uri)
-        } catch (error: Exception) {
-            runCatching { resolver.delete(uri, null, null) }
-            throw error
+            if (!allowed()) return null
+            val count = resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            if (count != 1) throw IOException("Downloads could not publish the update")
+            if (!allowed()) return null
+            keep = true
+            return Saved("$DOWNLOADS_DIRECTORY/$name", uri) { resolver.delete(uri, null, null) }
+        } finally {
+            if (!keep) runCatching { resolver.delete(uri, null, null) }
         }
     }
 }

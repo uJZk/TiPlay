@@ -96,8 +96,13 @@ contain numeric reason/status, age, importance and memory values; descriptions
 and process-state blobs are not read. Older Android versions and unavailable
 exit history are marked explicitly. These records may predate the current session;
 compare their age with the connection timeline before attributing a failure to a
-crash, memory pressure or a user-requested stop. Crash text uses the existing
-redaction policy even in Debug reports. Collection runs during background export.
+crash, memory pressure or a user-requested stop. Crash records omit exception messages
+and filenames. They retain the timestamp, whether the thread was `main`, exception
+types, and bounded class/method/line stack locations. Previously saved records receive
+the same filtering, including in Debug reports. Symbol names outside the supported
+identifier grammar are omitted. Stack symbols are subject to normal redaction, but
+manually constructed class or method names can contain sensitive text that pattern-based
+redaction may not recognize. Collection runs during background export.
 Reason 16 is `package_updated`, not a crash; 14/15 map to freezer/package-state
 changes, and unknown numeric reasons remain visible.
 
@@ -224,7 +229,9 @@ until the next capture session. Append does not establish fsync durability.
 Capture cannot recover earlier traffic or prove uninstrumented coverage. It stores
 application-visible incoming media/protocol bytes, not radio/bus signalling. Debug
 omits outgoing payload duplicates and Android playback PCM; USB lifecycle metadata
-and browser diagnostic events remain. Input is still captured before parsing.
+and browser diagnostic events remain. Standard reports redact USB device-node paths;
+the vendor and product identifiers before a path remain visible. A redacted path also
+removes the remainder of that log line, which can include other devices in the same list. Input is still captured before parsing.
 
 App-private `logs/raw-traffic-<process-id>.tsv.zst` files use **Zstandard level 3**,
 provided by pinned zstd-jni 1.5.7-4 (Android AAR, desktop JNI for tests). A reusable

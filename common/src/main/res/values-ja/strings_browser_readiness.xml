@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_browser_connected">ブラウザは接続済み</string>
+    <string name="settings_browser_video_probing">ブラウザは接続済み、映像を確認中</string>
+    <string name="settings_browser_video_unsupported">ブラウザは接続済み、CarPlay の映像は表示できません</string>
+    <string name="settings_airplay_mirror_codec_unavailable">ブラウザは接続済みですが、AirPlay ミラーリングは利用できません。</string>
+</resources>

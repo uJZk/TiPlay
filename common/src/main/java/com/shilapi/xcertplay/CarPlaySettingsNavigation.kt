@@ -10,6 +10,7 @@ import com.shilapi.xcertplay.host.R
 internal object CarPlaySettingsNavigation {
     const val MENU = "carplay_settings_menu"
     const val MAIN = "browser_main_entry"
+    const val SHOW_PENDING_DIAGNOSTIC = "show_pending_diagnostic"
 
     fun mainIntent(context: Context) = Intent(context, CarPlayHostActivity::class.java)
         .putExtra(MAIN, true).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
@@ -26,6 +27,9 @@ internal object CarPlaySettingsNavigation {
         .putExtra("page", "settings").putExtra(MENU, true).putExtra(CATEGORY,
             if (category == SettingsCategory.OVERVIEW) category.name else SettingsCategory.ADVANCED.name)
         .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+
+    fun pendingDiagnosticIntent(context: Context, outcomeId: Long) = pageIntent(context, SettingsCategory.ADVANCED)
+        .putExtra(SHOW_PENDING_DIAGNOSTIC, outcomeId)
 
     private val hostSections = setOf(SettingsSection.CONNECTION_SETUP,
         SettingsSection.CAR_BUTTON, SettingsSection.LOCATION, SettingsSection.TESLA_BROWSER,

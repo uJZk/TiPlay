@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_network_android_hotspot">نقطة اتصال Android</string>
+    <string name="settings_network_wifi_name">اسم Wi-Fi</string>
+    <string name="settings_network_wifi_password">كلمة مرور Wi-Fi</string>
+    <string name="settings_network_android_hotspot_name_required">أدخل اسم نقطة اتصال Android.</string>
+    <string name="settings_network_wifi_name_required">أدخل اسم Wi-Fi.</string>
+    <string name="settings_network_wifi_name_too_long">يجب ألا يزيد اسم Wi-Fi على 32 بايت.</string>
+    <string name="settings_network_wifi_password_length">يجب أن تتكون كلمة مرور Wi-Fi من 8 إلى 63 حرفًا.</string>
+</resources>

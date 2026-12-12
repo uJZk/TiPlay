@@ -48,14 +48,14 @@ internal object DiagnosticExportStore {
                     savedPath = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "TiPlay/$fileName").absolutePath, mimeType = report.mimeType)
             } catch (error: Exception) {
                 // Preserve the report even when the OEM's public storage provider is absent.
-                Log.w(TAG, "MediaStore Downloads unavailable; trying the public folder directly", error)
+                logStorageFailure("MediaStore Downloads unavailable; trying the public folder directly", error)
             }
         }
         if (canWritePublicDownloads(context)) {
             try {
                 return saveToPublicDownloads(context, report)
             } catch (error: Exception) {
-                Log.w(TAG, "Public Downloads folder unavailable; saving in app storage", error)
+                logStorageFailure("Public Downloads folder unavailable; saving in app storage", error)
             }
         }
         try {
@@ -65,8 +65,9 @@ internal object DiagnosticExportStore {
             if (externalFiles != null) {
                 return saveInDirectory(context, File(externalFiles, "diagnostic-reports"), report)
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
             // A missing, read-only or full external volume must not prevent export.
+            logStorageFailure("App storage unavailable; saving internally", error)
         }
         return saveInDirectory(context, File(context.filesDir, "diagnostic-reports"), report, savedInApp = true)
     }
@@ -141,7 +142,7 @@ internal object DiagnosticExportStore {
         } catch (error: IllegalArgumentException) {
             // Some storage layouts resolve Downloads outside the provider's external root.
             // Share a private copy instead; the visible file in Downloads/DiPlay stays.
-            Log.w(TAG, "Downloads/DiPlay is not shareable through the provider; sharing a private copy", error)
+            logStorageFailure("Downloads/DiPlay is not shareable through the provider; sharing a private copy", error)
             privateShareCopy(context, report)
         }
         return SavedReport(uri, savedPath = file.absolutePath, mimeType = report.mimeType)
@@ -153,6 +154,11 @@ internal object DiagnosticExportStore {
             runCatching { return saveInDirectory(context, File(external, "diagnostic-reports"), report).uri }
         }
         return saveInDirectory(context, File(context.filesDir, "diagnostic-reports"), report, savedInApp = true).uri
+    }
+
+    private fun logStorageFailure(message: String, error: Exception) {
+        val type = error.javaClass.simpleName.filter { it.isLetterOrDigit() || it == '_' }.take(64)
+        Log.w(TAG, "$message type=$type")
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)

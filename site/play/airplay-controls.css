@@ -6,6 +6,9 @@
 .airplay-player .media-button[data-available="false"] { display:none; }
 /* Show Video.js's own indicator during the initial resource probe as well as buffering. */
 .airplay-player[data-preparing] media-container .media-buffering-indicator { display:grid; --media-spinner-animation:media-spinner-fade 1s steps(8,end) infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .airplay-player[data-preparing] media-container .media-buffering-indicator { --media-spinner-animation:none; }
+}
 .airplay-rate::after { content:attr(data-rate) "\00d7"; }
 /* Video.js default audio-skin seek anatomy, shared by the video +/-10 controls. */
 .media-seek-button-content { display:grid; position:relative; }

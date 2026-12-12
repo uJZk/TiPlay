@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_update_channel">قناة التحديث</string>
+    <string name="settings_update_channel_stable">مستقر</string>
+    <string name="settings_update_channel_beta">تجريبي</string>
+    <string name="settings_update_no_available">لا توجد تحديثات متاحة</string>
+    <string name="settings_update_available_version">يتوفر تحديث: %1$s</string>
+    <string name="settings_update_explanation">يحاول TiPlay التحقق من التحديثات يوميًا عند فتح التطبيق. يلزم الاتصال بالإنترنت؛ إذا فشل التحقق، فحاول لاحقًا. تتضمن القناة التجريبية الإصدارات المستقرة أيضًا.</string>
+    <string name="settings_update_check_failed">تعذر التحقق من التحديثات. حاول مرة أخرى لاحقًا.</string>
+    <string name="settings_update_development_build">التحديثات غير متاحة في إصدار التطوير هذا.</string>
+    <string name="settings_update_apk_unreadable">تعذرت قراءة التحديث. نزّله مرة أخرى.</string>
+    <string name="settings_update_apk_wrong_package">هذا التحديث مخصص لتطبيق آخر.</string>
+    <string name="settings_update_apk_not_newer">هذا التحديث ليس أحدث من التطبيق المثبت.</string>
+    <string name="settings_update_install_retry">فتح أداة التثبيت مرة أخرى</string>
+    <string name="settings_update_channel_checking_short">جارٍ التحقق…</string>
+    <string name="settings_update_channel_no_update_short">لا تحديثات</string>
+    <string name="settings_update_channel_available_short">يوجد تحديث</string>
+    <string name="settings_update_channel_failed_short">تعذر التحقق</string>
+</resources>

@@ -4,7 +4,7 @@
     <string name="settings_hint_car_bluetooth_disconnected">Не виявлено аудіоз’єднання Android з автомобілем через Bluetooth (A2DP/HFP). Підключіть телефон у налаштуваннях Bluetooth.</string>
     <string name="settings_hint_car_bluetooth_unknown">Не вдалося перевірити Bluetooth автомобіля. Перевірте дозвіл пристроїв поблизу та налаштування Bluetooth.</string>
     <string name="settings_hint_car_bluetooth_verify">Підключено аудіопристрій Bluetooth. Переконайтеся в налаштуваннях, що це автомобіль.</string>
-    <string name="settings_debug_mode_description">Запис повних даних. Може містити особисту інформацію.</string>
+    <string name="settings_debug_mode_description">Дані налагодження записуються без приховування та можуть містити облікові дані й приватну інформацію.</string>
     <string name="settings_hint_debug_enabled">Режим налагодження ввімкнено. Можливе зниження продуктивності.</string>
     <string name="settings_capture_cleared">Завершено й очищено.</string>
     <string name="settings_hint_iphone_car_audio">Переконайтеся, що iPhone підключено до аудіосистеми автомобіля через Bluetooth. TiPlay більше не приймає й не передає звук CarPlay.</string>
@@ -23,4 +23,8 @@
     <string name="settings_report_path_copied">Шлях скопійовано.</string>
     <string name="settings_report_open_folder_failed">Не вдалося відкрити цю теку.</string>
     <string name="settings_logs_storage_unavailable">Не вдалося підготувати звіт. Звільніть місце або підключіть зовнішнє сховище знову й повторіть спробу.</string>
+    <string name="settings_report_cleanup_failed">Звіт збережено. Не вдалося очистити дані налагодження.</string>
+    <string name="settings_report_cancelled">Скасовано.</string>
+    <string name="settings_report_saved_cancelled">Звіт збережено. Операцію скасовано; стан очищення невідомий.</string>
+    <string name="settings_report_saved_incomplete">Звіт збережено. Стан очищення невідомий.</string>
 </resources>

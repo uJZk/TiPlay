@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_hotspot_endpoint_saved">Settings saved.</string>
+    <string name="settings_hotspot_endpoint_partial_failure">Some changes may have been saved, but the connection may not be updated. Check your settings.</string>
+    <string name="settings_hotspot_endpoint_port_mismatch">The saved port differs from the active listener. Select Save to apply it.</string>
+</resources>

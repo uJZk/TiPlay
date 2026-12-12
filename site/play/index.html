@@ -27,16 +27,22 @@
 <p class="intro" data-i18n="intro"></p>
 <div class="field">
 <label for="code" data-i18n="codeLabel"></label>
+<div class="field-entry">
 <input id="code" name="code" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required>
+<button id="code-error-link" class="feedback-jump" type="button" aria-controls="message" data-i18n="viewError" hidden></button>
+</div>
 </div>
 <div class="field">
 <label for="host" data-i18n="hostLabel"></label>
-<input id="host" name="host" inputmode="decimal" autocomplete="off" spellcheck="false">
-<p class="hint" data-i18n="hostHelp"></p>
+<div class="field-entry">
+<input id="host" name="host" aria-describedby="host-help" inputmode="decimal" autocomplete="off" spellcheck="false">
+<button id="host-error-link" class="feedback-jump" type="button" aria-controls="message" data-i18n="viewError" hidden></button>
+</div>
+<p id="host-help" class="hint" data-i18n="hostHelp"></p>
 </div>
 <button id="connect" class="primary" type="submit" data-i18n="connect"></button>
 <button id="disconnect" type="button" data-i18n="disconnect" hidden></button>
-<p id="message" role="alert"></p>
+<p id="message" role="alert" tabindex="-1"></p>
 </form>
 <div id="portal-controls">
 <p id="status" role="status" aria-live="polite"></p>
@@ -72,16 +78,39 @@
 </section>
 
 <div class="notification-stack">
+<aside class="tiplay-notification" id="airplay-trust" role="alertdialog" tabindex="-1" aria-labelledby="airplay-trust-heading" aria-describedby="airplay-trust-name airplay-trust-details airplay-trust-timing" hidden>
+<div class="airplay-trust-header"><img src="icon.svg" alt="" width="38" height="38"><strong id="airplay-trust-heading" data-trust-heading></strong></div>
+<div class="airplay-trust-name-row"><p id="airplay-trust-name" data-trust-name tabindex="0" aria-describedby="airplay-trust-name-help"></p><span class="airplay-trust-scroll" data-trust-name-scroll aria-hidden="true"></span></div>
+<span id="airplay-trust-name-help" class="airplay-trust-sr-only" data-trust-name-help></span>
+<p id="airplay-trust-details" class="airplay-trust-details" data-trust-details></p>
+<p id="airplay-trust-timing" class="airplay-trust-details" data-trust-timing></p>
+<div class="airplay-trust-actions"><button type="button" data-trust-allow></button><button type="button" data-trust-once></button><button type="button" data-trust-reject></button></div>
+</aside>
 <aside class="tiplay-notification" id="browser-notice" role="alertdialog" aria-labelledby="browser-notice-heading" aria-describedby="browser-notice-message" hidden>
 <div class="airplay-trust-header"><img src="icon.svg" alt="" width="38" height="38"><strong id="browser-notice-heading" data-browser-heading></strong></div>
 <p id="browser-notice-message" class="notification-message" data-browser-message></p>
 <div class="airplay-trust-actions"><button type="button" data-browser-close></button></div>
 </aside>
-<aside class="tiplay-notification" id="airplay-trust" role="alertdialog" aria-labelledby="airplay-trust-heading" aria-describedby="airplay-trust-name airplay-trust-details" hidden>
-<div class="airplay-trust-header"><img src="icon.svg" alt="" width="38" height="38"><strong id="airplay-trust-heading" data-trust-heading></strong></div>
-<p id="airplay-trust-name" data-trust-name></p>
-<p id="airplay-trust-details" class="airplay-trust-details" data-trust-details></p>
-<div class="airplay-trust-actions"><button type="button" data-trust-allow></button><button type="button" data-trust-once></button><button type="button" data-trust-reject></button></div>
+
+<aside class="tiplay-notification" id="player-notice" role="status" aria-live="polite" aria-labelledby="player-notice-heading" aria-describedby="player-notice-message" hidden>
+<div class="airplay-trust-header"><img src="icon.svg" alt="" width="38" height="38"><strong id="player-notice-heading" data-browser-heading></strong></div>
+<p id="player-notice-message" class="notification-message" data-browser-message></p>
+<div class="airplay-trust-actions"><button type="button" data-browser-close></button></div>
+</aside>
+<aside class="tiplay-notification" id="player-controls-notice" role="status" aria-live="polite" aria-labelledby="player-controls-notice-heading" aria-describedby="player-controls-notice-message" hidden>
+<div class="airplay-trust-header"><img src="icon.svg" alt="" width="38" height="38"><strong id="player-controls-notice-heading" data-browser-heading></strong></div>
+<p id="player-controls-notice-message" class="notification-message" data-browser-message></p>
+<div class="airplay-trust-actions"><button type="button" data-browser-close></button></div>
+</aside>
+<aside class="tiplay-notification" id="receiver-notice" role="status" aria-live="polite" aria-labelledby="receiver-notice-heading" aria-describedby="receiver-notice-message" hidden>
+<div class="airplay-trust-header"><img src="icon.svg" alt="" width="38" height="38"><strong id="receiver-notice-heading" data-browser-heading></strong></div>
+<p id="receiver-notice-message" class="notification-message" data-browser-message></p>
+<div class="airplay-trust-actions"><button type="button" data-browser-close></button></div>
+</aside>
+<aside class="tiplay-notification" id="audio-notice" role="status" aria-live="polite" aria-labelledby="audio-notice-heading" aria-describedby="audio-notice-message" hidden>
+<div class="airplay-trust-header"><img src="icon.svg" alt="" width="38" height="38"><strong id="audio-notice-heading" data-browser-heading></strong></div>
+<p id="audio-notice-message" class="notification-message" data-browser-message></p>
+<div class="airplay-trust-actions"><button type="button" data-browser-close></button></div>
 </aside>
 <aside class="tiplay-notification" id="location-notice" role="alertdialog" aria-labelledby="location-notice-heading" aria-describedby="location-notice-message" hidden>
 <div class="airplay-trust-header"><img src="icon.svg" alt="" width="38" height="38"><strong id="location-notice-heading" data-location-heading></strong></div>

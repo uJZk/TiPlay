@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 
 /** Shared native dialog frame and wrapping text-button bar for logs and export results. */
 internal object DiagnosticDialogUi {
@@ -14,9 +15,14 @@ internal object DiagnosticDialogUi {
         onDismiss: () -> Unit = {},
     ): AlertDialog {
         val ui = TiPlayNativeUi(activity)
+        val scroll = ScrollView(activity).apply {
+            isFillViewport = false
+            addView(body, android.widget.FrameLayout.LayoutParams(-1, -2))
+        }
         val content = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            addView(body)
+            // Keep the action bar visible while long explanations scroll independently.
+            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         val bar = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL

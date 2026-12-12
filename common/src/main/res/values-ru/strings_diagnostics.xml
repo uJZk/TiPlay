@@ -4,7 +4,7 @@
     <string name="settings_hint_car_bluetooth_disconnected">Не обнаружено аудиосоединение Android с автомобилем по Bluetooth (A2DP/HFP). Подключите телефон в настройках Bluetooth.</string>
     <string name="settings_hint_car_bluetooth_unknown">Не удаётся проверить Bluetooth автомобиля. Проверьте разрешение устройств поблизости и настройки Bluetooth.</string>
     <string name="settings_hint_car_bluetooth_verify">Подключено аудиоустройство Bluetooth. Убедитесь в настройках, что это автомобиль.</string>
-    <string name="settings_debug_mode_description">Запись полных данных. Может содержать личную информацию.</string>
+    <string name="settings_debug_mode_description">Отладочные данные записываются без маскирования и могут содержать учётные данные и личную информацию.</string>
     <string name="settings_hint_debug_enabled">Режим отладки включён. Возможно снижение производительности.</string>
     <string name="settings_capture_cleared">Завершено и очищено.</string>
     <string name="settings_hint_iphone_car_audio">Убедитесь, что iPhone подключён к аудиосистеме автомобиля по Bluetooth. TiPlay больше не принимает и не передаёт звук CarPlay.</string>
@@ -23,4 +23,8 @@
     <string name="settings_report_path_copied">Путь скопирован.</string>
     <string name="settings_report_open_folder_failed">Не удалось открыть эту папку.</string>
     <string name="settings_logs_storage_unavailable">Не удалось подготовить отчёт. Освободите место или подключите внешнее хранилище заново и повторите попытку.</string>
+    <string name="settings_report_cleanup_failed">Отчёт сохранён. Не удалось очистить данные отладки.</string>
+    <string name="settings_report_cancelled">Отменено.</string>
+    <string name="settings_report_saved_cancelled">Отчёт сохранён. Операция отменена; состояние очистки неизвестно.</string>
+    <string name="settings_report_saved_incomplete">Отчёт сохранён. Состояние очистки неизвестно.</string>
 </resources>

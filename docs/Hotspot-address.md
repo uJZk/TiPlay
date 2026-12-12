@@ -19,6 +19,14 @@ Root, Shizuku and VPN show **Hotspot address**, accepting `address:port` with po
 
 Method/address changes apply immediately without CarPlay renegotiation; a port change restarts the browser listener. The phone sends no endpoint announcement or browser migration. In the browser, **Disconnect**, edit **Android address**, then **Connect**, or open the phone's newly copied pairing link. The pairing code remains valid; saved browser addresses and bookmarks do not update automatically.
 
+Once a browser is authenticated and live, the phone suppresses the speculative
+extra-address hint even if that browser is still checking video or cannot receive
+CarPlay video. The hint can return after disconnect or heartbeat expiry. This
+distinguishes an established connection from video readiness; it does not prove
+reachability on other devices or after a network change. Focused source tests cover
+these state transitions; vehicle-browser and phone-firmware behavior still needs
+physical verification.
+
 Root, Shizuku authorization and VPN consent start only from an explicit chooser/button tap, never from settings search. Root alone offers hotspot credential import: a read-only helper runs after a tap, without changing the hotspot or logging returned credentials. Refusal, timeout or missing password preserves existing input. Ordinary Wi-Fi APIs and local ADB are not import fallbacks. Shizuku import is hidden because it is not a reliable product function. USB uses ordinary Android consent in every mode.
 
 ## Developer contracts

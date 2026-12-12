@@ -3,7 +3,7 @@
     <string name="onboarding_help">Lista de permisos</string>
     <string name="onboarding_finish">Abrir ajustes principales</string>
     <string name="settings_browser_waiting_connection">Esperando conexión del navegador</string>
-    <string name="onboarding_permissions_body">Permite los permisos que falten. Cada fila muestra el estado actual, que se comprueba al volver de los ajustes. Las llamadas y Siri necesitan micrófono. La autorización USB se solicita al conectar el cable. Al terminar, abre el enlace de emparejamiento en el navegador del coche.</string>
+    <string name="onboarding_permissions_body">Revisa los permisos indicados abajo. Se comprobarán de nuevo al volver a la app.</string>
     <string name="onboarding_grant_missing">Permitir permisos pendientes</string>
     <string name="onboarding_usb_vpn">Permitir conexión USB VPN</string>
     <string name="onboarding_permissions_ready">Permisos concedidos. Revisa los ajustes del sistema de abajo.</string>

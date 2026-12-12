@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_system_settings_unavailable">此设备无法打开系统设置。</string>
+</resources>

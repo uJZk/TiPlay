@@ -27,6 +27,7 @@ import java.net.BindException
 import java.security.SecureRandom
 import java.util.Locale
 import java.util.WeakHashMap
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ScheduledFuture
@@ -330,6 +331,8 @@ internal object TeslaBrowserLink {
     @Volatile private var code: String? = null
     private val carPlayReadiness = BrowserCarPlayReadiness { android.os.SystemClock.elapsedRealtime() }
     fun readyViewport(): BrowserViewport? = carPlayReadiness.readyViewport()
+    fun browserReadiness(): BrowserCarPlayReadiness.State = carPlayReadiness.state()
+    fun browserReadinessSnapshot(): BrowserCarPlayReadiness.Snapshot = carPlayReadiness.snapshot()
     fun audioCapabilities(): BrowserAudioCapabilities? = carPlayReadiness.liveViewport()?.audioCapabilities
 
     @Volatile private var viewport: BrowserViewport? = null
@@ -374,7 +377,7 @@ internal object TeslaBrowserLink {
     /** Idempotent. Creates the pairing code on first use; the socket work happens on the link's thread. */
     fun start(context: Context) {
         val app = context.applicationContext
-        DiagnosticLogs.initialize(app, AirPlayPersistence.loadDiagnosticLogLevel(app))
+        DiagnosticLogs.initialize(app)
         this.app = app
         pairingCode(app)
         lastViewport(app)
@@ -813,7 +816,29 @@ internal object TeslaBrowserLink {
     /** Keep receiver metadata in the saved report when host logcat is unavailable. */
     internal fun persistDiagnostic(message: String) {
         val screen = host.get()
-        if (screen != null) screen.log(message) else DiagnosticLogs.append(message)
+        if (screen != null) {
+            try {
+                screen.log(message)
+                return
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            } catch (_: Exception) {
+                // An optional host log must not interrupt link state changes or retries.
+                // The exception can contain private data, so do not write it to logcat.
+            }
+        }
+        try {
+            DiagnosticLogs.append(message)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (_: Exception) {
+            // Diagnostics are best effort even if the process log is unavailable.
+        }
     }
 
     /** Never enter the source write barrier while holding the TeslaBrowserLink monitor. */

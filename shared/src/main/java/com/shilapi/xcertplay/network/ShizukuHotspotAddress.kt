@@ -5,11 +5,14 @@ import android.content.pm.PackageManager
 import android.net.LinkAddress
 import android.os.DeadObjectException
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.os.Parcel
 import android.system.OsConstants
 import java.io.Closeable
 import java.lang.reflect.InvocationTargetException
 import java.net.Inet4Address
+import java.util.concurrent.atomic.AtomicInteger
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuBinderWrapper
 import rikka.shizuku.SystemServiceHelper
@@ -88,9 +91,36 @@ internal interface ShizukuAccess {
     fun watch(onChange: () -> Unit): Closeable
 }
 
+/** A process-local sequence; exhaustion is final so an old callback can never match a later request. */
+internal class ShizukuOwnerRequestCodes(first: Int = FIRST_OWNER_REQUEST_CODE) {
+    private val next = AtomicInteger(first)
+
+    fun take(): Int? {
+        while (true) {
+            val value = next.get()
+            if (value < FIRST_OWNER_REQUEST_CODE) return null
+            val following = if (value == Int.MAX_VALUE) -1 else value + 1
+            if (next.compareAndSet(value, following)) return value
+        }
+    }
+}
+
+private const val FIRST_OWNER_REQUEST_CODE = 0x40000000
+
+/** The result of this app's Shizuku permission prompt. Unknown values are not treated as denial. */
+enum class ShizukuPermissionResult { GRANTED, DENIED, UNKNOWN }
+
+sealed interface ShizukuPermissionStart {
+    /** Closing the observation does not cancel the permission prompt or the keeper's own observer. */
+    data class Started(val observation: Closeable) : ShizukuPermissionStart
+    data object Unavailable : ShizukuPermissionStart
+    data object Exhausted : ShizukuPermissionStart
+}
+
 /** The real Shizuku. Nothing here runs until the driver chooses the Shizuku method. */
 object ShizukuSystem : ShizukuAccess {
     private const val PERMISSION_REQUEST_CODE = 0x7470
+    private val ownerRequestCodes = ShizukuOwnerRequestCodes()
     private val call = NetworkManagementCall {
         SystemServiceHelper.getSystemService("network_management")?.let(::ShizukuBinderWrapper)
     }
@@ -106,13 +136,83 @@ object ShizukuSystem : ShizukuAccess {
     /** Shows Shizuku's own dialog; only from a tap in the settings. The answer reaches [watch]ers. */
     fun requestPermission(): Boolean = runCatching { Shizuku.requestPermission(PERMISSION_REQUEST_CODE) }.isSuccess
 
+    /**
+     * Requests permission for one owner. Only the matching code is delivered, once; closing the returned
+     * observation stops unclaimed delivery without cancelling an accepted system request. A callback already
+     * claimed may still run after close; it can run on any thread, even before this method returns. The caller
+     * must gate every callback using its page and operation identity. Call from a worker rather than from
+     * inside a Shizuku listener, because registering also mutates the SDK's listener list.
+     */
+    fun requestPermissionForOwner(onResult: (ShizukuPermissionResult) -> Unit): ShizukuPermissionStart {
+        val code = ownerRequestCodes.take() ?: return ShizukuPermissionStart.Exhausted
+        val mainHandler = runCatching { Handler(Looper.getMainLooper()) }.getOrElse { return ShizukuPermissionStart.Unavailable }
+        val lock = Any()
+        var live = true
+        var starting = true
+        var pending: Int? = null
+        lateinit var listener: Shizuku.OnRequestPermissionResultListener
+        // Shizuku iterates an ArrayList under its listener lock and may invoke other listeners inline.
+        // Never mutate that list reentrantly, even when close is called from another listener's callback.
+        fun remove() { runCatching { mainHandler.post { runCatching { Shizuku.removeRequestPermissionResultListener(listener) } } } }
+        fun deliver(value: Int) {
+            val result = when (value) {
+                PackageManager.PERMISSION_GRANTED -> ShizukuPermissionResult.GRANTED
+                PackageManager.PERMISSION_DENIED -> ShizukuPermissionResult.DENIED
+                else -> ShizukuPermissionResult.UNKNOWN
+            }
+            runCatching { onResult(result) }
+        }
+        listener = Shizuku.OnRequestPermissionResultListener { receivedCode, result ->
+            if (receivedCode == code) {
+                var claimed: Int? = null
+                synchronized(lock) {
+                    if (live) {
+                        if (starting) {
+                            if (pending == null) pending = result
+                        } else {
+                            live = false
+                            claimed = result
+                        }
+                    }
+                }
+                claimed?.let { remove(); deliver(it) }
+            }
+        }
+        try {
+            Shizuku.addRequestPermissionResultListener(listener, mainHandler)
+            Shizuku.requestPermission(code)
+            var claimed: Int? = null
+            synchronized(lock) {
+                starting = false
+                pending?.let { result ->
+                    if (live) {
+                        live = false
+                        claimed = result
+                    }
+                }
+                pending = null
+            }
+            claimed?.let { remove(); deliver(it) }
+        } catch (_: Throwable) {
+            synchronized(lock) { live = false; pending = null }
+            remove()
+            return ShizukuPermissionStart.Unavailable
+        }
+        return ShizukuPermissionStart.Started(Closeable {
+            synchronized(lock) { live = false; pending = null }
+            remove()
+        })
+    }
+
     override fun setInterfaceConfig(name: String, address: Inet4Address, prefixLength: Int) =
         call.setInterfaceConfig(name, address, prefixLength)
 
     override fun watch(onChange: () -> Unit): Closeable {
         val received = Shizuku.OnBinderReceivedListener { onChange() }
         val dead = Shizuku.OnBinderDeadListener { onChange() }
-        val answered = Shizuku.OnRequestPermissionResultListener { code, _ -> if (code == PERMISSION_REQUEST_CODE) onChange() }
+        val answered = Shizuku.OnRequestPermissionResultListener { code, _ ->
+            if (code == PERMISSION_REQUEST_CODE || code >= FIRST_OWNER_REQUEST_CODE) onChange()
+        }
         Shizuku.addBinderReceivedListener(received)
         Shizuku.addBinderDeadListener(dead)
         Shizuku.addRequestPermissionResultListener(answered)

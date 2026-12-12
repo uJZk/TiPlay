@@ -16,7 +16,6 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -52,7 +51,7 @@ class CarBluetoothSelectionTest {
     @Test @Config(sdk = [29, 33]) fun alreadyPairedCarSavesWithoutACompanionAssociationOrScan() {
         val manager = activity.getSystemService(CompanionDeviceManager::class.java)
         assertTrue(manager.associations.isEmpty())
-        selection.select(address.lowercase())
+        assertNull(selection.select(address.lowercase()))
         assertEquals(address, CarBluetoothPreference.address(activity))
         assertEquals("Car", CarBluetoothPreference.name(activity))
         assertEquals(1, changes)
@@ -61,50 +60,68 @@ class CarBluetoothSelectionTest {
         verify(car, never()).createBond()
     }
 
+    @Test fun aClearNotificationFailureMayFollowAnActualPreferenceChange() {
+        CarBluetoothPreference.save(activity, address, "Synthetic car")
+        var notified = 0
+        var thrown = false
+        try {
+            CarBluetoothPreference.save(activity, null, null, notify = { _, _ ->
+                notified++
+                throw IllegalStateException("synthetic notification failure")
+            })
+        } catch (_: IllegalStateException) {
+            thrown = true
+        }
+        assertTrue("The injected notification failure must propagate", thrown)
+        assertEquals(1, notified)
+        assertNull("The real in-memory selection was cleared before notification failed", CarBluetoothPreference.address(activity))
+        assertNull(CarBluetoothPreference.name(activity))
+    }
+
     @Test fun revokedPermissionDoesNotReadTheDeviceOrSaveIt() {
         shadowOf(activity).denyPermissions(Manifest.permission.BLUETOOTH_CONNECT)
         clearInvocations(car)
-        selection.select(address)
+        val result = selection.select(address)
         verifyNoInteractions(car)
         assertNull(CarBluetoothPreference.address(activity))
         assertEquals(0, changes)
-        assertEquals(activity.getString(R.string.settings_car_bluetooth_permission), ShadowToast.getTextOfLatestToast())
+        assertEquals(R.string.settings_car_bluetooth_permission, result)
     }
 
     @Test fun aCarUnpairedAfterTheListWasShownIsRejectedWithoutStartingPairing() {
         activity.getSharedPreferences("tiplay_car_bluetooth", 0).edit().putString("address", "saved-car").commit()
         `when`(car.bondState).thenReturn(BluetoothDevice.BOND_NONE)
-        selection.select(address)
+        val result = selection.select(address)
         assertEquals("saved-car", CarBluetoothPreference.address(activity))
         assertEquals(0, changes)
         verify(car, never()).createBond()
-        assertEquals(activity.getString(R.string.settings_car_bluetooth_pair_first), ShadowToast.getTextOfLatestToast())
+        assertEquals(R.string.settings_car_bluetooth_pair_first, result)
     }
 
     @Test fun aDeviceMissingFromThePairedSetCannotBeSelectedByItsAddress() {
         shadowOf(adapter).setBondedDevices(emptySet())
-        selection.select(address)
+        val result = selection.select(address)
         assertNull(CarBluetoothPreference.address(activity))
         assertEquals(0, changes)
         verify(car, never()).createBond()
-        assertEquals(activity.getString(R.string.settings_car_bluetooth_pair_first), ShadowToast.getTextOfLatestToast())
+        assertEquals(R.string.settings_car_bluetooth_pair_first, result)
     }
 
     @Test fun theSelectedIphoneCannotBeSavedAsTheCar() {
         DiPlayPreferences.savePhone(activity, address.lowercase(), "iPhone")
-        selection.select(address)
+        val result = selection.select(address)
         assertNull(CarBluetoothPreference.address(activity))
         assertEquals(0, changes)
         verify(car, never()).createBond()
-        assertEquals(activity.getString(R.string.settings_car_bluetooth_not_iphone), ShadowToast.getTextOfLatestToast())
+        assertEquals(R.string.settings_car_bluetooth_not_iphone, result)
     }
 
     @Test fun bluetoothMustBeEnabledBeforeSavingTheSelection() {
         shadowOf(adapter).setEnabled(false)
-        selection.select(address)
+        val result = selection.select(address)
         assertNull(CarBluetoothPreference.address(activity))
         assertEquals(0, changes)
         verify(car, never()).createBond()
-        assertEquals(activity.getString(R.string.settings_car_bluetooth_enable), ShadowToast.getTextOfLatestToast())
+        assertEquals(R.string.settings_car_bluetooth_enable, result)
     }
 }

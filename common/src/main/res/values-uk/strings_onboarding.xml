@@ -3,7 +3,7 @@
     <string name="onboarding_help">Перелік дозволів</string>
     <string name="onboarding_finish">Відкрити головні налаштування</string>
     <string name="settings_browser_waiting_connection">Очікування підключення браузера</string>
-    <string name="onboarding_permissions_body">Надайте відсутні дозволи. Кожен рядок показує поточний стан, який перевіряється після повернення з налаштувань. Для дзвінків і Siri потрібен мікрофон. Дозвіл USB запитується під час підключення кабелю. Потім відкрийте посилання сполучення в браузері автомобіля.</string>
+    <string name="onboarding_permissions_body">Перегляньте дозволи нижче. Їх буде перевірено знову після повернення в застосунок.</string>
     <string name="onboarding_grant_missing">Надати відсутні дозволи</string>
     <string name="onboarding_usb_vpn">Дозволити USB VPN</string>
     <string name="onboarding_permissions_ready">Дозволи надано. Перевірте системні налаштування нижче.</string>

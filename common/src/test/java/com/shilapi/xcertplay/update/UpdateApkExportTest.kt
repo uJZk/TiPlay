@@ -20,7 +20,7 @@ class UpdateApkExportTest {
 
     private val context: Context = RuntimeEnvironment.getApplication()
 
-    @Test fun copiesTheApkAndKeepsOnlyTheNewestOne() {
+    @Test fun copiesTheApkWithoutRemovingExistingExports() {
         val directory = File(context.getExternalFilesDir(null), "update").apply { mkdirs() }
         File(directory, "DiPlay-0.2.14.apk").writeText("old")
         val apk = File(context.cacheDir, "DiPlay-0.2.15.apk").apply { writeText("new") }
@@ -28,10 +28,11 @@ class UpdateApkExportTest {
         val saved = UpdateApkExport.copy(context, apk)!!
         val path = saved.path
 
-        assertEquals(File(directory, "DiPlay-0.2.15.apk").absolutePath, path)
+        assertEquals(directory.canonicalFile, File(path).parentFile.canonicalFile)
+        assertTrue(File(path).name.startsWith("DiPlay-0.2.15-"))
         assertEquals("new", File(path).readText())
         assertNull(saved.uri)
-        assertFalse(File(directory, "DiPlay-0.2.14.apk").exists())
+        assertTrue(File(directory, "DiPlay-0.2.14.apk").exists())
         assertTrue(apk.exists())
     }
 }

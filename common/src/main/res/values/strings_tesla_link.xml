@@ -12,7 +12,7 @@
     <string name="settings_browser_page_address_hint">The HTTPS address of the TiPlay page. Change it only if you publish the page yourself. The next link you open uses it.</string>
     <string name="settings_browser_page_address_invalid">Enter an address that starts with https:// and has no #.</string>
     <string name="settings_browser_pairing_code">Pairing code</string>
-    <string name="settings_browser_pairing_code_description">The car browser needs the code %1$s to show CarPlay. After generating a new code, enter it on the page.</string>
+    <string name="settings_browser_pairing_code_description">The car browser uses pairing code %1$s to connect. A new code disconnects the browser; reconnect with the new code.</string>
     <string name="settings_browser_pairing_code_new">New code</string>
     <string name="settings_browser_link_car">Open this link in the car browser:</string>
     <string name="settings_browser_link_other">For other browsers, such as Safari and Firefox, open this link on a device on this phone’s hotspot:</string>

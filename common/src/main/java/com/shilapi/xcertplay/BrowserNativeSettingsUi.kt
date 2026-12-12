@@ -24,9 +24,42 @@ internal class BrowserNativeSettingsUi(private val context: Context) {
 
     fun pagePadding(view: View) { view.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16)) }
 
-    fun page(content: LinearLayout): ScrollView {
+    fun page(content: LinearLayout, onHidden: () -> Unit = {}, onShown: () -> Unit = {},
+        onAccessibilityInteraction: () -> Unit = {}, onScrollPositionChanged: (ScrollView) -> Unit = {},
+        onExplicitHidden: () -> Unit = {}): ScrollView {
         pagePadding(content)
-        return ScrollView(context).apply {
+        return object : ScrollView(context) {
+            var trackingVisibility = false
+            override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+                if (trackingVisibility && (l != oldl || t != oldt)) onScrollPositionChanged(this)
+                super.onScrollChanged(l, t, oldl, oldt)
+            }
+            override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
+                onAccessibilityInteraction()
+                return super.performAccessibilityAction(action, arguments)
+            }
+            override fun requestSendAccessibilityEvent(child: View, event: android.view.accessibility.AccessibilityEvent): Boolean {
+                if (event.eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED ||
+                    event.eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED ||
+                    event.eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SCROLLED) onAccessibilityInteraction()
+                return super.requestSendAccessibilityEvent(child, event)
+            }
+            override fun setVisibility(visibility: Int) {
+                val becameVisible = trackingVisibility && visibility == View.VISIBLE && this.visibility != View.VISIBLE
+                if (trackingVisibility && visibility != View.VISIBLE && this.visibility == View.VISIBLE) {
+                    onExplicitHidden()
+                    onHidden()
+                }
+                super.setVisibility(visibility)
+                if (becameVisible) onShown()
+            }
+            override fun onVisibilityChanged(changedView: View, visibility: Int) {
+                super.onVisibilityChanged(changedView, visibility)
+                if (trackingVisibility && visibility != View.VISIBLE) onHidden()
+                else if (trackingVisibility) onShown()
+            }
+        }.apply {
+            trackingVisibility = true
             isFillViewport = true
             setBackgroundColor(ui.background)
             addView(content)

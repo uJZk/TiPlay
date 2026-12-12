@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_capture_clear_retained">清除保留的原始抓包文件</string>
+    <string name="settings_capture_clear_retained_description">仅清除本应用私有的原始抓包文件。临时报告压缩包和已导出报告可能含敏感数据，不会被删除；无需存储权限。</string>
+    <string name="settings_capture_clear_retained_success">已清除保留的原始抓包文件。</string>
+    <string name="settings_capture_clear_retained_failed">未能完全清除保留的原始抓包文件，请重试。</string>
+    <string name="settings_capture_clear_retained_active">请先停止调试抓包，再清除保留的文件。</string>
+    <string name="settings_capture_clear_retained_unavailable">抓包状态不可用，请稍后重试。</string>
+    <string name="settings_capture_clear_retained_busy">另一项日志操作正在进行，请稍后重试。</string>
+    <string name="settings_capture_clear_retained_unknown">无法确认保留的原始抓包文件是否已清除，请检查后重试。</string>
+    <string name="settings_capture_stop_unknown">无法确认抓包是否已停止或保留文件是否已清除，请检查状态后重试。</string>
+</resources>

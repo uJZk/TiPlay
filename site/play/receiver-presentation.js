@@ -57,7 +57,8 @@ export function createReceiverNoticeTracker() {
       const identity = playback ? `${playback.id}:${playback.kind}:${playback.resource ?? ''}`
         : videoSourceFor(status, config) === 'airplay' && configSource(config) === 'airplay' && Number.isSafeInteger(config?.epoch)
           ? `video:${config.epoch}` : null;
-      const newAttempt = current && (!foreground || identity !== null && identity !== resource);
+      // Completing an unknown identity does not establish that the foreground cast changed.
+      const newAttempt = current && (!foreground || identity !== null && resource !== null && identity !== resource);
       let resetId = null;
       if (newAttempt) {
         serial++; resetId = lastNotice; lastNotice = null;
@@ -71,9 +72,12 @@ export function createReceiverNoticeTracker() {
       // Repeating an old label cannot establish a fault on the replacement item.
       const failure = airPlayFailed(status) && (current || foreground) && !ignoredFailure;
       if (failure) {
-        noticeId = lastNotice = `airplay:${serial}`;
+        // A sound-only fault and a full playback fault need distinct explanations.
+        noticeId = lastNotice = `airplay:${serial}${state === 'audio-failed' ? ':audio' : ''}`;
       }
-      foreground = current; resource = current ? identity : null; lastState = state; lastRevision = revision;
+      // RTC renegotiation can temporarily omit config while the same cast remains foreground.
+      // Retain the last known identity until a replacement or explicit end is observed.
+      foreground = current; resource = current ? (identity ?? resource) : null; lastState = state; lastRevision = revision;
       return { resetId, noticeId, failure };
     },
   };

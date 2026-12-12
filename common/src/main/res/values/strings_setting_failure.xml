@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_change_incomplete">Couldn’t confirm whether the change took effect. Check the setting.</string>
+    <string name="settings_unknown_value">Unknown</string>
+    <string name="settings_change_unknown">The state couldn’t be confirmed. Reopen this page.</string>
+</resources>

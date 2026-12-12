@@ -6,6 +6,10 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Switch
+import androidx.a2ui.compose.ui.A2uiCatalog
+import androidx.a2ui.compose.ui.A2uiMessageProcessor
+import androidx.a2ui.model.processor.A2uiActionInterceptor
+import androidx.a2ui.model.processor.A2uiMessageProcessor as Processor
 import com.shilapi.xcertplay.host.R
 
 /** Immediate browser/link settings are independent of the host menu's connection/video draft. */
@@ -29,11 +33,24 @@ internal object BrowserSettingsMenu {
 
     fun addHotspotAddress(parent: LinearLayout, activity: Activity, methodParent: LinearLayout? = null,
         onMethodChanged: (() -> Unit)? = null,
-        showHints: () -> Boolean = { true }, browserReady: () -> Boolean = { false },
-        newHintReporter: (() -> ((String, String?) -> Unit))? = null): () -> Unit {
+        showHints: () -> Boolean = { true }, browserConnected: () -> Boolean = { false },
+        newHintReporter: (() -> ((String, String?) -> Unit))? = null,
+        isCurrentPage: () -> Boolean = { true },
+        onAuthorizationCleanup: ((() -> Unit) -> Unit) = {},
+        onMethodControl: (A2uiHotspotMethodView) -> Unit = {}): () -> Unit {
+        var currentCard: HotspotExtraAddressCard? = null
+        onAuthorizationCleanup { currentCard?.disposeAuthorizationObservation() }
+        val methodPicker = newHintReporter?.let {
+            A2uiHotspotMethodView(activity, select = { method, result, current ->
+                currentCard?.chooseFromPicker(method, result, current)
+            }, canRestore = isCurrentPage)
+        }
+        // Keep the picker outside the rebuilt rows so a successful selection does not dismiss its own result.
+        methodPicker?.let(onMethodControl)
+        if (methodPicker != null) (methodParent ?: parent).addView(methodPicker.view, LinearLayout.LayoutParams(-1, -2))
         val rows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         parent.addView(rows, LinearLayout.LayoutParams(-1, -2))
-        val methodRows = methodParent?.let { target ->
+        val methodRows = methodParent?.takeIf { methodPicker == null }?.let { target ->
             LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 target.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = TiPlayNativeUi(activity).dp(12) })
@@ -48,17 +65,21 @@ internal object BrowserSettingsMenu {
             methodRows?.removeAllViews()
             val reporter = newHintReporter?.invoke()
             feedback?.onChanged = {
-                if (feedback.owns(HotspotExtraAddressSettings.method(activity))) reporter?.invoke("method", null)
+                val method = HotspotExtraAddressSettings.method(activity)
+                if (feedback.owns(method) && !feedback.hasIndependentRuntimeFailure(method)) reporter?.invoke("method", null)
             }
-            HotspotExtraAddressCard(activity, indexing = false, colors = colors(activity),
+            val card = HotspotExtraAddressCard(activity, indexing = false, colors = colors(activity),
                 note = { note(activity, it) },
                 settingRow = { target, text, click -> button(target, text, click); Unit },
                 actionButton = ::button, rerender = onMethodChanged ?: ::render, showEndpoint = false,
-                hintReporter = reporter, showOperationalHints = showHints, browserReady = browserReady,
-                operationFeedback = feedback,
-            ).build(rows)
-            // Put the method chooser before status/explanation lines.
-            val chooser = (0 until rows.childCount).map(rows::getChildAt).firstOrNull { it is Button }
+                hintReporter = reporter, showOperationalHints = showHints, browserConnected = browserConnected,
+                operationFeedback = feedback, methodPicker = methodPicker, isCurrentPage = isCurrentPage,
+            )
+            currentCard = card
+            card.build(rows)
+            methodPicker?.refresh()
+            // The inherited native chooser remains on the upstream path.
+            val chooser = if (methodPicker == null) (0 until rows.childCount).map(rows::getChildAt).firstOrNull { it is Button } else null
             if (chooser != null) {
                 rows.removeView(chooser)
                 if (methodRows == null) rows.addView(chooser, 0) else methodRows.addView(chooser)
@@ -71,24 +92,53 @@ internal object BrowserSettingsMenu {
     }
 
     fun addBrowserLink(parent: LinearLayout, activity: Activity,
-        newHintReporter: (() -> ((String, String?) -> Unit))? = null, requestLocalNetwork: () -> Unit): () -> Unit {
+        newHintReporter: (() -> ((String, String?) -> Unit))? = null,
+        pairingProcessorFactory: (A2uiCatalog, A2uiActionInterceptor) -> Processor = { catalog, interceptor ->
+            A2uiMessageProcessor(catalogs = listOf(catalog), interceptors = listOf(interceptor))
+        },
+        onPairingControl: (A2uiBrowserPairingView) -> Unit = {},
+        onEndpointControl: (A2uiHotspotEndpointEditor) -> Unit = {},
+        localNetworkControl: BrowserLocalNetworkPermission? = null,
+        requestLocalNetwork: () -> Unit): () -> Unit {
         val rows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         parent.addView(rows, LinearLayout.LayoutParams(-1, -2))
+        // This row owns the system result and must survive rebuilds of the address card.
+        if (localNetworkControl?.shouldShow() == true) {
+            parent.addView(localNetworkControl.view, LinearLayout.LayoutParams(-1, -2))
+        }
+        lateinit var refreshCard: () -> Unit
+        val pairing = newHintReporter?.let { A2uiBrowserPairingView(activity, { refreshCard() }, pairingProcessorFactory) }
+        // The stable parent outlives rows rebuilt after an endpoint edit.
+        val endpoint = newHintReporter?.let { A2uiHotspotEndpointEditor(activity, parent) { refreshCard() } }
+        endpoint?.let(onEndpointControl)
+        pairing?.let {
+            onPairingControl(it)
+            parent.addView(it.dialogHost, LinearLayout.LayoutParams(-1, -2))
+        }
         fun render() {
             rows.removeAllViews()
-            rows.addView(note(activity, activity.getString(R.string.settings_tesla_browser)).apply {
-                setTextAppearance(android.R.style.TextAppearance_Material_Large)
-                androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
-            })
+            val heading = if (newHintReporter != null) {
+                A2uiAboutTextView(activity, "browser-link-heading",
+                    listOf(AboutTextLine(activity.getString(R.string.settings_tesla_browser), "h3")))
+                    .view.also(BrowserNativeSettingsUi(activity)::section)
+            } else {
+                note(activity, activity.getString(R.string.settings_tesla_browser)).apply {
+                    setTextAppearance(android.R.style.TextAppearance_Material_Large)
+                    androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
+                }
+            }
+            rows.addView(heading, LinearLayout.LayoutParams(-1, -2))
             TeslaBrowserLinkCard(activity, indexing = false, colors = colors(activity),
                 note = { note(activity, it) },
                 settingRow = { target, text, click -> button(target, text, click); Unit },
                 actionRow = { target, text, click -> button(target, text, click); Unit },
                 requestLocalNetwork = requestLocalNetwork, rerender = ::render, compactEndpoint = true,
-                hintReporter = newHintReporter?.invoke(),
+                hintReporter = newHintReporter?.invoke(), pairingControl = pairing, endpointControl = endpoint,
+                localNetworkControl = localNetworkControl,
             ).build(rows)
             BrowserNativeSettingsUi(activity).normalizeSpacing(rows, recursive = true)
         }
+        refreshCard = ::render
         render()
         return ::render
     }

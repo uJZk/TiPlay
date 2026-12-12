@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_phone_about_tagline">CarPlay وAirPlay في متصفح السيارة.</string>
+    <string name="settings_phone_about_description">يستخدم TiPlay هاتف Android لاستقبال CarPlay من iPhone وعرضه في متصفح السيارة. كما يدعم البث عبر AirPlay.\n\nتستخدم الإصدارات العامة هوية ملحق تجريبية لـ CarPlay. يختلف التوافق حسب الجهاز. TiPlay غير معتمد من Apple.</string>
+</resources>

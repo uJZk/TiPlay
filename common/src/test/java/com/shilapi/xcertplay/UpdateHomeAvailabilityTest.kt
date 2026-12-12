@@ -1,6 +1,7 @@
 package com.shilapi.xcertplay
 
 import android.app.Application
+import android.content.pm.ApplicationInfo
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -21,11 +22,19 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], qualifiers = "en-w900dp-h600dp-land")
 class UpdateHomeAvailabilityTest {
-    @org.junit.Before fun retainedHeadUnitProfile() { com.shilapi.xcertplay.useHeadUnitMode() }
+    @org.junit.Before fun retainedHeadUnitProfile() {
+        originalFlags = application.applicationInfo.flags
+        application.applicationInfo.flags = originalFlags and ApplicationInfo.FLAG_DEBUGGABLE.inv()
+        com.shilapi.xcertplay.useHeadUnitMode()
+    }
 
     private val application: Application = RuntimeEnvironment.getApplication()
+    private var originalFlags = 0
 
-    @After fun clear() = UpdateAvailability.clearAllForTest(application)
+    @After fun clear() {
+        try { UpdateAvailability.clearAllForTest(application) }
+        finally { application.applicationInfo.flags = originalFlags }
+    }
 
     @Test fun cachedUpdateAppearsBelowTheVersionAndOpensTheExistingDownloadFlow() {
         val release = release()

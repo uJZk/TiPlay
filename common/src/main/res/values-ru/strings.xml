@@ -693,6 +693,7 @@
     <string name="update_up_to_date">У вас последняя версия</string>
     <string name="update_download">Скачать обновление</string>
     <string name="update_downloading">Скачивание · %1$d%%</string>
+    <string name="update_downloading_indeterminate">Скачивание</string>
     <string name="update_verifying">Проверка…</string>
     <string name="update_install">Установить %1$s</string>
     <string name="update_failed">Не удалось обновить</string>
@@ -882,4 +883,8 @@
     <string name="black_corner_overlay_value">%1$d dp</string>
     <string name="iphone_corner_mask_mode">Маска iPhone (экспериментально)</string>
 
+    <string name="settings_diagnostic_pending">Посмотреть ожидающий результат диагностики</string>
+    <string name="settings_browser_link_copy_failed">Не удалось скопировать ссылку. Попробуйте ещё раз.</string>
+    <string name="vpn_authorization_granted">Разрешение VPN предоставлено.</string>
+    <string name="vpn_authorization_not_granted">Разрешение VPN не предоставлено.</string>
 </resources>

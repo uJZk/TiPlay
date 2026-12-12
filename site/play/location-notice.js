@@ -13,9 +13,12 @@ export function createLocationNotice(root, language = 'en') {
     show(reason) {
       if (!['permission', 'insecure', 'unsupported'].includes(reason) || seen.has(reason)) return;
       seen.add(reason);
-      const instruction = zh
-        ? '请在浏览器设置里允许定位；或者在安卓端的高级设置打开“禁用网页端定位”，改用 iPhone 自己的定位。'
-        : 'Allow location in browser settings, or turn on “Disable browser location” in Android’s Advanced settings to use the iPhone’s own location.';
+      const fallback = zh
+        ? '在安卓端的高级设置中打开“禁用网页端定位”，改用 iPhone 自己的定位。'
+        : 'Turn on “Disable browser location” in Android’s Advanced settings to use the iPhone’s own location.';
+      const instruction = reason === 'unsupported' ? fallback : zh
+        ? '请在浏览器设置里允许定位；或者' + fallback
+        : 'Allow location in browser settings, or ' + fallback.charAt(0).toLowerCase() + fallback.slice(1);
       const detail = reason === 'insecure'
         ? (zh ? '网页定位需要通过 HTTPS 打开本页。' : 'Browser location requires opening this page over HTTPS. ')
         : reason === 'unsupported'

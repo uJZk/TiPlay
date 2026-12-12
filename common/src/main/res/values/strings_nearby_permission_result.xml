@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_nearby_incomplete">Nearby devices permissions are not fully granted.</string>
+</resources>

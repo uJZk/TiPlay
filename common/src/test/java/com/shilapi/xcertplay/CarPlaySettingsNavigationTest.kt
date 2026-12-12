@@ -5,10 +5,16 @@ import android.view.WindowManager
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.TextView
-import android.widget.Switch
 import android.view.Surface
-import android.content.DialogInterface
+import android.content.Intent
 import android.os.Looper
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import org.junit.Rule
 import com.shilapi.xcertplay.orchestration.CarPlayController
 import com.shilapi.xcertplay.media.AndroidMediaSink
 import com.shilapi.xcertplay.host.R
@@ -22,12 +28,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowAlertDialog
 import org.mockito.Mockito.mock
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], qualifiers = "en-w1000dp-h700dp")
 class CarPlaySettingsNavigationTest {
+    @get:Rule val compose = createEmptyComposeRule()
     private val context get() = RuntimeEnvironment.getApplication()
     private var activity: DiPlayActivity? = null
 
@@ -58,6 +64,7 @@ class CarPlaySettingsNavigationTest {
 
     @Test fun oldDisplayEntryNowOpensTheConsolidatedAdvancedMenu() {
         val screen = open(SettingsCategory.DISPLAY)
+        awaitFrameRate(screen)
         val labels = labels(screen)
         assertFalse(labels.any { it.startsWith(screen.getString(R.string.carplay_night_mode)) })
         assertFalse(labels.any { it.startsWith(screen.getString(R.string.settings_interface_size)) })
@@ -67,8 +74,8 @@ class CarPlaySettingsNavigationTest {
         }
         assertFalse(labels.contains(screen.getString(R.string.settings_overview)))
         assertFalse(labels.contains(screen.getString(R.string.settings_search)))
-        assertTrue(labels.any { it == screen.getString(R.string.frame_rate) + " · 60 fps" })
-        assertTrue(labels.contains(screen.getString(R.string.settings_disable_carplay_audio)))
+        compose.onNodeWithText(screen.getString(R.string.frame_rate) + " · 60 fps").assertExists()
+        awaitAudio(screen)
         assertEquals(SettingsCategory.ADVANCED, CarPlaySettingsNavigation.category(screen.intent))
     }
 
@@ -89,9 +96,19 @@ class CarPlaySettingsNavigationTest {
         assertFalse(labels.contains(screen.getString(R.string.split_screen_areas)))
         assertFalse(labels.contains(screen.getString(R.string.efficient_video)))
         assertFalse(labels.contains(screen.getString(R.string.advanced_audio_channel_mapping)))
-        for (id in listOf(R.string.settings_disable_carplay_audio, R.string.right_hand_drive,
-            R.string.diagnostics, R.string.settings_view_logs)) {
-            assertTrue(screen.getString(id), labels.contains(screen.getString(id)))
+        awaitAudio(screen)
+        val rightHandDrive = screen.getString(R.string.right_hand_drive)
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(androidx.compose.ui.test.hasText(rightHandDrive)).fetchSemanticsNodes().isNotEmpty()
+        }
+        val diagnostics = screen.getString(R.string.diagnostics)
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText(diagnostics)).fetchSemanticsNodes().isNotEmpty()
+        }
+        val report = screen.getString(R.string.settings_view_logs)
+        compose.waitUntil(5_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodes(androidx.compose.ui.test.hasText(report)).fetchSemanticsNodes().size == 1
         }
         for (id in listOf(R.string.manufacturer, R.string.model, R.string.oem_label,
             R.string.mfi_certificate_signing_target)) {
@@ -101,8 +118,12 @@ class CarPlaySettingsNavigationTest {
 
     @Test fun backReturnsDirectlyToTheMainPageWithoutApplyingUnchangedSettings() {
         val screen = open(SettingsCategory.AUDIO)
-        descendants(screen.window.decorView).filterIsInstance<Button>()
-            .single { it.text == screen.getString(R.string.back) }.performClick()
+        awaitBack(screen)
+        compose.onNodeWithText(screen.getString(R.string.back)).performClick()
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            screen.isFinishing
+        }
         val intent = shadowOf(screen).nextStartedActivity
         assertEquals(CarPlayHostActivity::class.java.name, intent.component!!.className)
         assertTrue(intent.getBooleanExtra(CarPlaySettingsNavigation.MAIN, false))
@@ -110,8 +131,22 @@ class CarPlaySettingsNavigationTest {
         assertTrue(screen.isFinishing)
     }
 
+    @Test fun aboutBackReturnsToMainThroughTheActualHost() {
+        AirPlayPersistence.saveRunMode(context, com.shilapi.xcertplay.orchestration.CarPlayRunMode.PHONE_BROWSER)
+        val controller = Robolectric.buildActivity(DiPlayActivity::class.java, Intent().putExtra("page", "about"))
+        controller.get().scheduleOpenUpdateCheck = {}
+        val screen = controller.setup().get().also { activity = it }
+        awaitBack(screen)
+        compose.onNodeWithText(screen.getString(R.string.back)).performClick()
+        compose.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); screen.isFinishing }
+        val intent = shadowOf(screen).nextStartedActivity
+        assertEquals(CarPlayHostActivity::class.java.name, intent.component!!.className)
+        assertTrue(intent.getBooleanExtra(CarPlaySettingsNavigation.MAIN, false))
+    }
+
     @Test fun advancedVideoChangesNotifyTheHostImmediatelyWithoutLeavingThePage() {
         val screen = open(SettingsCategory.ADVANCED)
+        awaitFrameRate(screen)
         val session = mock(CarPlayController::class.java)
         var stops = 0
         var changes = 0
@@ -121,26 +156,24 @@ class CarPlaySettingsNavigationTest {
         CarPlayBackgroundSession.active = true
         assertEquals(60, AirPlayPersistence.loadFps(context))
         assertTrue(AirPlayPersistence.loadHevcEnabled(context))
-        val frameRate = descendants(screen.window.decorView).filterIsInstance<Button>().single {
-            it.text.toString().startsWith(screen.getString(R.string.frame_rate) + " · ")
-        }
-        frameRate.performClick()
-        var dialog = ShadowAlertDialog.getLatestAlertDialog()
-        dialog.getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+        compose.onNodeWithTag("frame-rate-choice").performClick()
+        awaitFrameNode("frame-rate-cancel")
+        compose.onNodeWithTag("frame-rate-cancel").performClick()
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(60, AirPlayPersistence.loadFps(context))
         assertFalse(PendingReconnect.isPending(session))
-        frameRate.performClick()
-        dialog = ShadowAlertDialog.getLatestAlertDialog()
-        shadowOf(dialog).clickOnItem(0)
-        assertFalse(dialog.isShowing)
-        shadowOf(Looper.getMainLooper()).idle()
+        compose.onNodeWithTag("frame-rate-choice").performClick()
+        awaitFrameNode("frame-rate-option-30")
+        compose.onNodeWithTag("frame-rate-option-30").performClick()
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            AirPlayPersistence.loadFps(context) == 30
+        }
         assertEquals(30, AirPlayPersistence.loadFps(context))
         assertFalse(PendingReconnect.isPending(session))
         assertEquals(1, changes)
-        descendants(screen.window.decorView).filterIsInstance<Switch>().single {
-            it.contentDescription == screen.getString(R.string.settings_disable_carplay_audio)
-        }.performClick()
+        awaitAudio(screen)
+        compose.onNodeWithText(screen.getString(R.string.settings_disable_carplay_audio)).performClick()
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(BrowserCarPlayAudioSettings.disabled(context))
         assertEquals(2, changes)
@@ -148,9 +181,12 @@ class CarPlaySettingsNavigationTest {
         assertSame(session, CarPlayBackgroundSession.snapshot()?.controller)
         assertEquals(0, stops)
         assertNull(shadowOf(screen).nextStartedActivity)
-        descendants(screen.window.decorView).filterIsInstance<Button>().single {
-            it.text == screen.getString(R.string.back)
-        }.performClick()
+        awaitBack(screen)
+        compose.onNodeWithText(screen.getString(R.string.back)).performClick()
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            screen.isFinishing
+        }
         assertTrue(shadowOf(screen).nextStartedActivity.getBooleanExtra(CarPlaySettingsNavigation.MAIN, false))
         assertEquals(2, changes)
         listener.close()
@@ -180,8 +216,35 @@ class CarPlaySettingsNavigationTest {
         assertTrue(intent.getBooleanExtra(CarPlaySettingsNavigation.MENU, false))
     }
 
-    private fun open(category: SettingsCategory) = Robolectric.buildActivity(DiPlayActivity::class.java,
-        CarPlaySettingsNavigation.pageIntent(context, category)).setup().get().also { activity = it }
+    private fun open(category: SettingsCategory): DiPlayActivity {
+        val screen = Robolectric.buildActivity(DiPlayActivity::class.java,
+            CarPlaySettingsNavigation.pageIntent(context, category)).setup().get().also { activity = it }
+        val label = screen.getString(R.string.settings_airplay_disable)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(label)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        return screen
+    }
+
+    private fun awaitAudio(screen: DiPlayActivity) {
+        val label = screen.getString(R.string.settings_disable_carplay_audio)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(label)).fetchSemanticsNodes().size == 1 }
+    }
+
+    private fun awaitBack(screen: DiPlayActivity) {
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.onAllNodes(hasText(screen.getString(R.string.back))).fetchSemanticsNodes().size == 1
+        }
+    }
+
+    private fun awaitFrameRate(screen: DiPlayActivity) = awaitFrameNode("frame-rate-choice")
+
+    private fun awaitFrameNode(tag: String) {
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            runCatching { compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().size == 1 }.getOrDefault(false)
+        }
+    }
 
     private fun labels(screen: DiPlayActivity) = descendants(screen.window.decorView)
         .filterIsInstance<TextView>().map { it.text.toString() }.toList()

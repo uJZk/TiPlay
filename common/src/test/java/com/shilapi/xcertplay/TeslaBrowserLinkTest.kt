@@ -21,10 +21,12 @@ import com.shilapi.xcertplay.web.BrowserSize
 import com.shilapi.xcertplay.web.BrowserVideoCapabilities
 import com.shilapi.xcertplay.web.BrowserViewport
 import java.net.BindException
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
@@ -33,6 +35,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -44,6 +47,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -153,6 +157,85 @@ class TeslaBrowserLinkTest {
         TeslaBrowserLink.start(context)
         eventually("listening on the second attempt") { states.lastOrNull() is TeslaBrowserLink.State.Listening }
         assertEquals(listOf(TeslaBrowserLink.State.Failed, TeslaBrowserLink.State.Listening(8080)), states)
+    }
+
+    @Test fun aFailingHostLogCannotPreventStateNotificationsOrBindRetry() {
+        val diagnostic = DiagnosticLogs.initialize(context)
+        val marker = "synthetic-host-log-exception-marker"
+        val fallbackMessage = "Synthetic fallback sample=${System.nanoTime()}"
+        val calls = AtomicInteger()
+        val host = object : TeslaBrowserLink.Host {
+            override fun log(message: String) {
+                calls.incrementAndGet()
+                throw IllegalStateException(marker)
+            }
+            override fun onBrowserFit() = Unit
+        }
+        try {
+            binds += Result.failure(BindException("Address already in use"))
+            TeslaBrowserLink.attachHost(host)
+            TeslaBrowserLink.persistDiagnostic(fallbackMessage)
+            TeslaBrowserLink.start(context)
+            eventually("a failed host log must not block the bind retry") {
+                states.lastOrNull() == TeslaBrowserLink.State.Listening(8080)
+            }
+            assertEquals(listOf(TeslaBrowserLink.State.PortInUse, TeslaBrowserLink.State.Listening(8080)), states)
+            assertEquals(2, servers.size)
+            assertTrue(calls.get() >= 2)
+            assertTrue(AsyncDiagnosticLog.awaitIdle(2_000))
+            val saved = diagnostic.file.readText()
+            assertTrue(saved.contains(fallbackMessage))
+            assertTrue(saved.contains("Browser link: state=PortInUse"))
+            assertTrue(saved.contains("Browser link: state=Listening(port=8080)"))
+            assertFalse(saved.contains(marker))
+            assertFalse(ShadowLog.getLogs().any { it.msg.orEmpty().contains(marker) ||
+                it.throwable?.message.orEmpty().contains(marker) })
+        } finally {
+            TeslaBrowserLink.detachHost(host)
+        }
+    }
+
+    @Test fun diagnosticCancellationAndFatalErrorsAreNotSwallowed() {
+        val cancellation = CancellationException("synthetic cancellation")
+        val fatal = AssertionError("synthetic fatal error")
+        var failure: Throwable = cancellation
+        val host = object : TeslaBrowserLink.Host {
+            override fun log(message: String) { throw failure }
+            override fun onBrowserFit() = Unit
+        }
+        try {
+            TeslaBrowserLink.attachHost(host)
+            assertSame(cancellation, assertThrows(CancellationException::class.java) {
+                TeslaBrowserLink.persistDiagnostic("Synthetic status")
+            })
+            failure = fatal
+            assertSame(fatal, assertThrows(AssertionError::class.java) {
+                TeslaBrowserLink.persistDiagnostic("Synthetic status")
+            })
+        } finally {
+            TeslaBrowserLink.detachHost(host)
+        }
+    }
+
+    @Test fun diagnosticInterruptedExceptionRestoresTheCallingThreadInterrupt() {
+        val interrupted = AtomicBoolean()
+        val host = object : TeslaBrowserLink.Host {
+            override fun log(message: String) { throw InterruptedException("synthetic interrupt") }
+            override fun onBrowserFit() = Unit
+        }
+        try {
+            TeslaBrowserLink.attachHost(host)
+            val caller = Thread {
+                TeslaBrowserLink.persistDiagnostic("Synthetic status")
+                interrupted.set(Thread.currentThread().isInterrupted)
+            }.apply { isDaemon = true }
+            caller.start()
+            caller.join(2_000)
+            assertFalse("The interrupted caller must finish", caller.isAlive)
+            assertTrue("Diagnostic delivery must restore the interrupt flag", interrupted.get())
+        } finally {
+            TeslaBrowserLink.detachHost(host)
+        }
     }
 
     @Test fun stoppingWhileThePortIsTakenCancelsTheRetry() {

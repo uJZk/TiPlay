@@ -2,6 +2,7 @@ package com.shilapi.xcertplay
 
 import android.content.Context
 import android.os.Build
+import android.util.Log
 import com.shilapi.xcertplay.airplay.AirPlayDisplaySettings
 import com.shilapi.xcertplay.airplay.AirPlayPhysicalSizeBasis
 import com.shilapi.xcertplay.airplay.CarPlayDisplayScale
@@ -440,6 +441,18 @@ object AirPlayPersistence {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString("existing_wifi_passphrase", "").orEmpty()
 
+    /** Update the name without rewriting an independently retained password. */
+    fun saveExistingWifiSsid(context: Context, ssid: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("existing_wifi_ssid", ssid).apply()
+    }
+
+    /** Update the password without replacing an independently changed name. */
+    fun saveExistingWifiPassphrase(context: Context, passphrase: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("existing_wifi_passphrase", passphrase).apply()
+    }
+
     fun saveExistingWifiCredentials(context: Context, ssid: String, passphrase: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("existing_wifi_ssid", ssid)
@@ -519,14 +532,25 @@ object AirPlayPersistence {
             .apply()
     }
 
-    internal fun loadDiagnosticLogLevel(context: Context): DiagnosticLogLevel =
-        if (context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getBoolean("diagnostic_capture_active", false)) DiagnosticLogLevel.DEBUG else DiagnosticLogLevel.STANDARD
+    internal fun loadDiagnosticLogLevel(context: Context): DiagnosticLogLevel {
+        val active = try {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean("diagnostic_capture_active", false)
+        } catch (_: ClassCastException) {
+            // A malformed diagnostic preference must not prevent the app from starting.
+            // Do not rewrite it here; an explicit user choice can replace it later.
+            Log.w("TiPlay-Diagnostics", "Invalid capture preference type; using standard diagnostics")
+            false
+        }
+        return if (active) DiagnosticLogLevel.DEBUG else DiagnosticLogLevel.STANDARD
+    }
+
+    internal fun commitDiagnosticLogLevel(context: Context, level: DiagnosticLogLevel): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("diagnostic_capture_active", level == DiagnosticLogLevel.DEBUG).commit()
 
     internal fun saveDiagnosticLogLevel(context: Context, level: DiagnosticLogLevel) {
-        check(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean("diagnostic_capture_active", level == DiagnosticLogLevel.DEBUG).commit())
-        DiagnosticLogs.initialize(context, level)
+        DiagnosticLogs.applyCapturePreference(context, level) { commitDiagnosticLogLevel(context, level) }
         DiagnosticLogs.append("Diagnostic log level changed level=${level.key}")
     }
 

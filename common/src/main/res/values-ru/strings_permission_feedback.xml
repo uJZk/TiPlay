@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_system_settings_unavailable">Не удалось открыть системные настройки на этом устройстве.</string>
+</resources>

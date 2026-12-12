@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_nearby_incomplete">付近のデバイスの権限が完全には許可されていません。</string>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_network_android_hotspot">Android hotspot</string>
+    <string name="settings_network_wifi_name">Wi-Fi name</string>
+    <string name="settings_network_wifi_password">Wi-Fi password</string>
+    <string name="settings_network_android_hotspot_name_required">Enter the Android hotspot name.</string>
+    <string name="settings_network_wifi_name_required">Enter the Wi-Fi name.</string>
+    <string name="settings_network_wifi_name_too_long">The Wi-Fi name must be 32 bytes or fewer.</string>
+    <string name="settings_network_wifi_password_length">The Wi-Fi password must be 8–63 characters.</string>
+</resources>

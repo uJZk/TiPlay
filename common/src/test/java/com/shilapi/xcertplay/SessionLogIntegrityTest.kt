@@ -1,10 +1,22 @@
 package com.shilapi.xcertplay
 
 import java.nio.file.Files
+import java.io.IOException
 import org.junit.Assert.*
 import org.junit.Test
 
 class SessionLogIntegrityTest {
+    @Test fun snapshotCanReadIntegrityWithoutAnAndroidLooper() {
+        // This class runs on the plain JVM, where Looper.getMainLooper() throws.
+        // Integrity collection without observers must not initialize a Handler.
+        val folder = Files.createTempDirectory("tiplay-log-no-looper").toFile()
+        try {
+            val report = StringBuilder()
+            DiagnosticLogSnapshot.appendTo(report, folder)
+            assertTrue(report.toString(), report.contains("LOG_INTEGRITY "))
+        } finally { folder.deleteRecursively() }
+    }
+
     @Test fun closeRetainsAlreadyAcceptedWritesAndReportsLateRejectedEntries() {
         val folder = Files.createTempDirectory("tiplay-log-close").toFile()
         val log = SessionLogFile(folder.resolve("diplay.log"))
@@ -91,4 +103,103 @@ class SessionLogIntegrityTest {
             assertFalse(text.contains(folder.absolutePath))
         } finally { log.close(); folder.deleteRecursively() }
     }
+
+    @Test fun standardExportRemovesPathsFromRetainedHistoricalLines() {
+        val folder = Files.createTempDirectory("tiplay-log-history-path").toFile()
+        val previous = DiagnosticLogPolicy.level
+        try {
+            DiagnosticLogPolicy.level = DiagnosticLogLevel.STANDARD
+            val raw = "receiver protocol stage=FAILED error=open /storage/emulated/0/Movies/Alice Private/video.mp4"
+            folder.resolve("previous.log").writeText(raw + "\n")
+            val report = StringBuilder()
+            DiagnosticLogSnapshot.appendTo(report, folder, level = DiagnosticLogLevel.STANDARD)
+            assertTrue(report.toString(), report.contains("[path]"))
+            assertFalse(report.toString(), report.contains("Alice"))
+            assertFalse(report.toString(), report.contains("video.mp4"))
+            assertEquals(raw + "\n", folder.resolve("previous.log").readText())
+        } finally { DiagnosticLogPolicy.level = previous; folder.deleteRecursively() }
+    }
+
+
+    @Test fun partialLogAndMarkerWritesRecoverLineBoundariesAfterRepairAlsoFails() {
+        val dir = Files.createTempDirectory("tiplay-log-partial-boundary").toFile()
+        val file = dir.resolve("diplay.log")
+        var writes = 0
+        var failRepair = false
+        val log = SessionLogFile(file, appendBytes = { target, bytes ->
+            writes++
+            if (writes <= 2) {
+                target.appendBytes(bytes.copyOf(minOf(if (writes == 1) 8 else 12, bytes.size)))
+                throw IOException("simulated partial append")
+            }
+            target.appendBytes(bytes)
+        }, repairBoundary = { target ->
+            DiagnosticLineBoundary.repair(target)
+            if (failRepair) throw IOException("simulated boundary close failure")
+        })
+        try {
+            log.append("CarPlay connected") // Partial regular line.
+            log.append("CarPlay connected") // Partial integrity marker.
+            failRepair = true
+            log.append("CarPlay connected") // Newline written, but repair reports failure.
+            assertTrue(log.integrityLine(), log.integrityLine().contains("writeFailures=3"))
+            assertTrue(log.integrityLine(), log.integrityLine().contains("coverage=partial"))
+            assertEquals(2, writes) // A failed boundary repair must not append the new record.
+            failRepair = false
+            log.append("CarPlay connected")
+            val lines = file.readLines()
+            assertEquals(4, lines.size)
+            assertTrue(lines[1], lines[1].startsWith("LOG_INTEGR"))
+            assertTrue(lines[2], lines[2].startsWith("LOG_INTEGRITY_LOSS queueDropped=0 writeFailures=3"))
+            assertEquals("CarPlay connected", lines[3])
+            assertFalse(file.readText().contains("\n\n"))
+            assertTrue(log.integrityLine().contains("coverage=partial"))
+            val report = StringBuilder()
+            DiagnosticLogSnapshot.appendTo(report, dir, level = DiagnosticLogLevel.STANDARD)
+            assertTrue(report.toString(), report.contains("LOG_INTEGRITY_LOSS queueDropped=0 writeFailures=3"))
+        } finally { log.close(); dir.deleteRecursively() }
+    }
+
+    @Test fun failedAppendThatAlreadyEndedInNewlineDoesNotAddABlankLine() {
+        val dir = Files.createTempDirectory("tiplay-log-complete-boundary").toFile()
+        val file = dir.resolve("diplay.log")
+        var first = true
+        val log = SessionLogFile(file, appendBytes = { target, bytes ->
+            target.appendBytes(bytes)
+            if (first) { first = false; throw IOException("simulated close failure") }
+        })
+        try {
+            log.append("CarPlay connected")
+            log.append("CarPlay connected")
+            assertFalse(file.readText().contains("\n\n"))
+            assertEquals(3, file.readLines().size)
+            assertTrue(file.readLines()[1].startsWith("LOG_INTEGRITY_LOSS queueDropped=0 writeFailures=1"))
+            assertTrue(log.integrityLine().contains("coverage=partial"))
+        } finally { log.close(); dir.deleteRecursively() }
+    }
+
+
+    @Test fun recoveryReservesThePossibleNewlineInTheRotationLimit() {
+        val dir = Files.createTempDirectory("tiplay-log-boundary-limit").toFile()
+        val file = dir.resolve("diplay.log")
+        val marker = "LOG_INTEGRITY_LOSS queueDropped=0 writeFailures=1 rejectedAfterClose=0 " +
+            "coverage=partial scope=acceptedMetadata retention=rolling\n"
+        val nextRecord = marker + "CarPlay connected\n"
+        val oldSize = SessionLogFile.MAX_BYTES.toInt() - nextRecord.toByteArray(Charsets.UTF_8).size
+        file.writeText("x".repeat(oldSize)) // Deliberately no trailing newline.
+        var first = true
+        val log = SessionLogFile(file, appendBytes = { target, bytes ->
+            if (first) { first = false; throw IOException("simulated append failure") }
+            target.appendBytes(bytes)
+        })
+        try {
+            log.append("CarPlay connected")
+            log.append("CarPlay connected")
+            assertEquals(oldSize.toLong(), dir.resolve("previous.log").length())
+            assertTrue(file.length() <= SessionLogFile.MAX_BYTES)
+            assertTrue(file.readText().contains("LOG_INTEGRITY_LOSS queueDropped=0 writeFailures=1"))
+            assertTrue(log.integrityLine().contains("coverage=partial"))
+        } finally { log.close(); dir.deleteRecursively() }
+    }
+
 }

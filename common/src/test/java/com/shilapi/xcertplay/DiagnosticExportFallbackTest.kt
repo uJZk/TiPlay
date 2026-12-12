@@ -18,6 +18,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowContentResolver
+import org.robolectric.shadows.ShadowLog
 import java.io.File
 import java.io.IOException
 
@@ -61,6 +62,22 @@ class DiagnosticExportFallbackTest {
         assertFalse(saved.savedInApp)
         assertEquals("report", reports.listFiles()!!.single().readText())
         assertEquals("report", read(saved.uri))
+    }
+
+    @Test @Config(sdk = [29]) fun mediaStoreFailureFallsBackWithoutLoggingExceptionContents() {
+        val marker = "synthetic-private-storage-detail"
+        val provider = ThrowingDownloadsProvider(SecurityException(marker))
+        provider.attachInfo(context, ProviderInfo().apply { authority = "media" })
+        ShadowContentResolver.registerProviderInternal("media", provider)
+        val before = ShadowLog.getLogsForTag("DiagnosticExport").size
+
+        val saved = DiagnosticExportStore.saveWithoutPicker(context, "TiPlay-test.txt", "report")
+
+        assertTrue(provider.insertAttempted)
+        assertEquals("report", read(saved.uri))
+        val emitted = ShadowLog.getLogsForTag("DiagnosticExport").drop(before)
+        assertTrue(emitted.any { it.msg.orEmpty().contains("MediaStore Downloads unavailable") })
+        assertFalse(emitted.any { it.msg.orEmpty().contains(marker) || it.throwable?.message.orEmpty().contains(marker) })
     }
 
     @Test @Config(sdk = [29]) fun missingDownloadsPreservesTheZipExtensionMimeAndSnapshot() {
@@ -206,6 +223,16 @@ class DiagnosticExportFallbackTest {
         var insertAttempted = false
         override fun onCreate() = true
         override fun insert(uri: Uri, values: ContentValues?): Uri? { insertAttempted = true; return null }
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
+        override fun getType(uri: Uri): String? = null
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+    }
+
+    private class ThrowingDownloadsProvider(private val failure: Throwable) : ContentProvider() {
+        var insertAttempted = false
+        override fun onCreate() = true
+        override fun insert(uri: Uri, values: ContentValues?): Uri? { insertAttempted = true; throw failure }
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
         override fun getType(uri: Uri): String? = null
         override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0

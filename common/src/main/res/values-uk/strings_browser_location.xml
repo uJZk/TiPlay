@@ -3,4 +3,7 @@
     <string name="settings_browser_location_disable">Вимкнути геолокацію браузера</string>
     <string name="settings_browser_location_disable_description">Використовувати геолокацію самого iPhone.</string>
     <string name="settings_browser_location_permission_reason">Дозвіл дає змогу використовувати високоточний GPS Android для визначення системи координат браузера та передавання розташування до підтвердження.</string>
+    <string name="settings_wireless_location_permission_reason">Для деяких бездротових підключень у старих версіях Android може знадобитися дозвіл на геолокацію.</string>
+    <string name="settings_browser_location_enabled_status">Геолокацію браузера ввімкнено</string>
+    <string name="settings_browser_location_disabled_status">Геолокацію браузера вимкнено</string>
 </resources>

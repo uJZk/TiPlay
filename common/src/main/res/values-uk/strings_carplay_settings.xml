@@ -16,4 +16,7 @@
     <string name="settings_hotspot_reading">Читання даних точки доступу…</string>
     <string name="settings_hotspot_read_success">Дані точки доступу прочитано. Перевірте назву й пароль перед підключенням.</string>
     <string name="settings_hotspot_read_partial">Назву точки доступу прочитано. Пароль недоступний; введіть його вручну.</string>
+    <string name="settings_hotspot_read_incomplete">Не вдалося повністю прочитати дані точки доступу. Зміни не застосовано. Перевірте їх вручну.</string>
+    <string name="settings_hotspot_read_changed">Поля змінилися під час читання. Зміни не застосовано.</string>
+    <string name="settings_hotspot_read_security_mismatch">Точку доступу захищено паролем. Виберіть відповідний тип захисту та спробуйте ще раз.</string>
 </resources>

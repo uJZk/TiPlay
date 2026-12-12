@@ -188,7 +188,7 @@ class Ch341UsbSession internal constructor(
     internal fun bulkWrite(data: ByteArray, timeoutMillis: Int) {
         val transferred = transfer(outputEndpoint, data, timeoutMillis, "write")
         if (transferred != data.size) {
-            Log.w(TAG, "bulk write sent $transferred of ${data.size} bytes: ${data.toHexPreview()}")
+            Log.w(TAG, "bulk write sent $transferred of ${data.size} bytes")
             throw I2cTransportException.Protocol(
                 "CH341 bulk write transferred $transferred of ${data.size} bytes",
             )
@@ -326,8 +326,6 @@ class Ch341UsbSession internal constructor(
         }
         Log.w(TAG, "bulk $operation failed; halt clear on endpoint ${endpoint.address} returned $result")
     }
-
-    private fun ByteArray.toHexPreview(): String = joinToString(" ") { "%02x".format(it) }
 
     private companion object {
         const val NANOS_PER_MILLI = 1_000_000L

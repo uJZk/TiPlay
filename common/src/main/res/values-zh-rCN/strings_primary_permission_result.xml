@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_primary_runtime_ready">已授予运行时权限。</string>
+    <string name="onboarding_primary_runtime_missing">尚缺运行时权限：%1$d 项。</string>
+</resources>

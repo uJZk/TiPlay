@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_update_channel">アップデートの種類</string>
+    <string name="settings_update_channel_stable">正式版</string>
+    <string name="settings_update_channel_beta">ベータ版</string>
+    <string name="settings_update_no_available">利用可能なアップデートはありません</string>
+    <string name="settings_update_available_version">利用可能なアップデート：%1$s</string>
+    <string name="settings_update_explanation">TiPlayを開くと、毎日アップデートの確認を試みます。インターネット接続が必要です。確認できない場合は、あとでもう一度お試しください。ベータ版には正式版も含まれます。</string>
+    <string name="settings_update_check_failed">アップデートを確認できません。あとでもう一度お試しください。</string>
+    <string name="settings_update_development_build">開発版ではアップデートを確認できません。</string>
+    <string name="settings_update_apk_unreadable">アップデートを読み取れません。もう一度ダウンロードしてください。</string>
+    <string name="settings_update_apk_wrong_package">このアップデートは別のアプリ用です。</string>
+    <string name="settings_update_apk_not_newer">このアップデートはインストール済みのアプリより新しくありません。</string>
+    <string name="settings_update_install_retry">インストーラーをもう一度開く</string>
+    <string name="settings_update_channel_checking_short">確認中…</string>
+    <string name="settings_update_channel_no_update_short">更新なし</string>
+    <string name="settings_update_channel_available_short">更新あり</string>
+    <string name="settings_update_channel_failed_short">確認失敗</string>
+</resources>

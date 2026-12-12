@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_hotspot_endpoint_saved">Configuración guardada.</string>
+    <string name="settings_hotspot_endpoint_partial_failure">Es posible que algunos cambios se hayan guardado, pero que la conexión no se haya actualizado. Comprueba la configuración.</string>
+    <string name="settings_hotspot_endpoint_port_mismatch">El puerto guardado no coincide con el puerto en escucha. Selecciona Guardar para aplicarlo.</string>
+</resources>

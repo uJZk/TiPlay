@@ -693,6 +693,7 @@
     <string name="update_up_to_date">لديك آخر إصدار</string>
     <string name="update_download">تنزيل التحديث</string>
     <string name="update_downloading">جارٍ التنزيل · %1$d%%</string>
+    <string name="update_downloading_indeterminate">جارٍ التنزيل</string>
     <string name="update_verifying">جارٍ التحقق…</string>
     <string name="update_install">تثبيت %1$s</string>
     <string name="update_failed">فشل التحديث</string>
@@ -931,4 +932,8 @@
     <string name="black_corner_overlay_value">%1$d dp</string>
     <string name="iphone_corner_mask_mode">قناع iPhone (تجريبي)</string>
 
+    <string name="settings_diagnostic_pending">عرض نتيجة التشخيص المعلّقة</string>
+    <string name="settings_browser_link_copy_failed">تعذّر نسخ الرابط. حاول مرة أخرى.</string>
+    <string name="vpn_authorization_granted">تم منح إذن VPN.</string>
+    <string name="vpn_authorization_not_granted">لم يُمنح إذن VPN.</string>
 </resources>

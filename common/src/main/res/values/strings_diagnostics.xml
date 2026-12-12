@@ -4,7 +4,7 @@
     <string name="settings_hint_car_bluetooth_disconnected">No Android car Bluetooth audio connection detected (A2DP/HFP). Connect this Android phone to the car in Bluetooth settings.</string>
     <string name="settings_hint_car_bluetooth_unknown">Cannot confirm the car Bluetooth connection. Check Nearby devices permission and Bluetooth settings.</string>
     <string name="settings_hint_car_bluetooth_verify">An audio Bluetooth device is connected. Confirm it is the car in Bluetooth settings.</string>
-    <string name="settings_debug_mode_description">Record full data. May include private information.</string>
+    <string name="settings_debug_mode_description">Debug data is recorded without redaction and may contain credentials and private content.</string>
     <string name="settings_hint_debug_enabled">Debug mode is on. Performance may be affected.</string>
     <string name="settings_capture_cleared">Ended and cleared.</string>
     <string name="settings_hint_iphone_car_audio">Make sure your iPhone is connected to the car audio over Bluetooth. TiPlay is no longer receiving or forwarding CarPlay audio.</string>
@@ -23,4 +23,8 @@
     <string name="settings_report_path_copied">Path copied.</string>
     <string name="settings_report_open_folder_failed">Cannot open this folder.</string>
     <string name="settings_logs_storage_unavailable">Could not prepare the report. Free storage space or reconnect external storage, then retry.</string>
+    <string name="settings_report_cleanup_failed">Report saved. Couldn’t clear debug data.</string>
+    <string name="settings_report_cancelled">Cancelled.</string>
+    <string name="settings_report_saved_cancelled">Report saved. Operation cancelled; cleanup status is unknown.</string>
+    <string name="settings_report_saved_incomplete">Report saved. Cleanup status is unknown.</string>
 </resources>

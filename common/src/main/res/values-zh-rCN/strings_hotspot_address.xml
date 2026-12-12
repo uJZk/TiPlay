@@ -27,6 +27,8 @@
     <string name="settings_hotspot_shizuku_not_running">Shizuku 没有运行。每次手机重启后都要重新启动它：用无线调试启动（需要连接 Wi-Fi），或通过 USB 连接电脑启动。</string>
     <string name="settings_hotspot_shizuku_permission">Shizuku 还没有授权 TiPlay。</string>
     <string name="settings_hotspot_shizuku_allow">在 Shizuku 中授权 TiPlay</string>
+    <string name="settings_hotspot_shizuku_request_failed">无法发起 Shizuku 授权，请重试。</string>
+    <string name="settings_hotspot_shizuku_result_unknown">无法确认 Shizuku 授权结果，请重试。</string>
     <string name="settings_hotspot_shizuku_denied">Shizuku 没有授权 TiPlay。请在 Shizuku 应用中授权 TiPlay，然后回到这里。</string>
     <string name="settings_hotspot_shizuku_blocked">这台手机不允许 Shizuku 修改热点地址。请选择其他方式。</string>
     <string name="settings_hotspot_shizuku_left">TiPlay 无法删除通过 Shizuku 添加的地址，热点重启后它会消失。</string>
@@ -38,5 +40,6 @@
     <string name="settings_hotspot_vpn_wired">TiPlay 的有线 CarPlay 连接正在使用 VPN。这次连接结束后，热点地址 VPN 才会开启。</string>
     <string name="settings_hotspot_vpn_revoked">VPN 已被 Android 设置或另一个 VPN 应用关闭。</string>
     <string name="settings_hotspot_vpn_failed">无法开启 VPN。TiPlay 打开或连接时会重试；如果一直失败，请选择其他方式。</string>
+    <string name="settings_hotspot_vpn_permission_check_failed">无法检查 VPN 授权，请重试。</string>
     <string name="settings_hotspot_vpn_no_consent_screen">这台手机无法显示 Android 的 VPN 授权页面。</string>
 </resources>

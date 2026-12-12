@@ -3,7 +3,7 @@
     <string name="onboarding_help">Permission checklist</string>
     <string name="onboarding_finish">Open main settings</string>
     <string name="settings_browser_waiting_connection">Waiting for browser connection</string>
-    <string name="onboarding_permissions_body">Allow missing permissions below. Each row shows the current system state; return here after changing system settings to check it again. Microphone is needed for TiPlay calls/Siri. USB device approval is requested when connecting a cable. After setup, open the pairing link in the car browser.</string>
+    <string name="onboarding_permissions_body">Review the permissions below. They are checked again when you return to the app.</string>
     <string name="onboarding_grant_missing">Allow missing permissions</string>
     <string name="onboarding_usb_vpn">Allow USB VPN connection</string>
     <string name="onboarding_permissions_ready">Runtime permissions are granted. Check the system settings below.</string>

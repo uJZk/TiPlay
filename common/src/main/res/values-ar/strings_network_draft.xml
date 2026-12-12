@@ -1,0 +1,7 @@
+<resources>
+    <string name="settings_network_pending_invalid">أكمل إعدادات الشبكة غير المحفوظة قبل تغيير هذا الخيار.</string>
+    <string name="settings_network_pending_conflict">تغيّرت إعدادات الشبكة في مكان آخر. أعد فتح التطبيق وراجعها قبل الحفظ.</string>
+    <string name="settings_network_restored_review">استُعيدت تعديلات الشبكة لكنها لم تُحفظ. عدّل هذه الشبكة لتأكيدها قبل الحفظ.</string>
+    <string name="settings_network_restored_selection">اختلفت بعض خيارات الاتصال المستعادة عن الإعدادات المحفوظة. تظهر الخيارات المحفوظة؛ راجعها.</string>
+    <string name="settings_network_password_review">قد تكون كلمة المرور المحتفَظ بها قديمة. عدّل كلمة المرور قبل الحفظ.</string>
+</resources>

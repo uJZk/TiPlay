@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_primary_runtime_ready">執行階段權限已授予。</string>
+    <string name="onboarding_primary_runtime_missing">尚缺執行階段權限：%1$d 項。</string>
+</resources>

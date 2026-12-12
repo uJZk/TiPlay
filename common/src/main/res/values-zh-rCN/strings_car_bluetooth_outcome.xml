@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_car_bluetooth_selection_uncertain">选择可能已更改。请关闭此窗口并核对当前选择后再重试。</string>
+</resources>

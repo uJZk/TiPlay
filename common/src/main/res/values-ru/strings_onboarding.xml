@@ -3,7 +3,7 @@
     <string name="onboarding_help">Список разрешений</string>
     <string name="onboarding_finish">Открыть главные настройки</string>
     <string name="settings_browser_waiting_connection">Ожидание подключения браузера</string>
-    <string name="onboarding_permissions_body">Предоставьте недостающие разрешения. Каждая строка показывает текущее состояние; после возврата из настроек оно проверяется снова. Для звонков и Siri нужен микрофон. Разрешение USB запрашивается при подключении кабеля. Затем откройте ссылку сопряжения в браузере автомобиля.</string>
+    <string name="onboarding_permissions_body">Проверьте разрешения ниже. Они будут проверены снова при возвращении в приложение.</string>
     <string name="onboarding_grant_missing">Предоставить разрешения</string>
     <string name="onboarding_usb_vpn">Разрешить USB VPN</string>
     <string name="onboarding_permissions_ready">Разрешения предоставлены. Проверьте системные настройки ниже.</string>

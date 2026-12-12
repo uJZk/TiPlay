@@ -1,0 +1,6 @@
+<resources>
+    <string name="settings_iphone_bluetooth_permission">اسمح بالوصول إلى الأجهزة القريبة لاختيار iPhone.</string>
+    <string name="settings_iphone_bluetooth_enable">شغّل Bluetooth لاختيار iPhone.</string>
+    <string name="settings_iphone_bluetooth_access_unavailable">تعذر الوصول إلى Bluetooth. تحقق من الأذونات والإعدادات.</string>
+    <string name="settings_iphone_bluetooth_not_paired">لم يعد iPhone هذا مقترنًا. أعد إقرانه من إعدادات Bluetooth.</string>
+</resources>

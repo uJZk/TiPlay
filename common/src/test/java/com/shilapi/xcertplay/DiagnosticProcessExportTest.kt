@@ -76,6 +76,53 @@ class DiagnosticProcessExportTest {
         verifyNumericReads(2)
     }
 
+    @Test fun newAndLegacyCrashSecretsNeverReachStandardOrDebugReport() = background {
+        val first = IllegalStateException("Bearer messagePrivateBearer Basic messagePrivateBasic ice-pwd:messagePrivateIce")
+        first.stackTrace = arrayOf(
+            StackTraceElement("com.shilapi.xcertplay.DiPlayActivity", "onCreate0", "/sdcard/private/filePrivate.kt", 42),
+            StackTraceElement("com.shilapi.xcertplay.DiPlayActivity", "onCreate17", "/sdcard/private/filePrivate.kt", 45),
+            StackTraceElement("org.example.SyntheticReceiver", "dispatch", "/sdcard/private/filePrivate.kt", 43),
+            StackTraceElement("invalid/classPrivate", "methodPrivate", "/sdcard/private/filePrivate.kt", 44)
+        )
+        val crash = RuntimeException("outerPrivate", first)
+        crash.stackTrace = first.stackTrace
+        val records = listOf(
+            CrashRecord.format("threadPrivate", crash, 123),
+            """crash atEpochMs=123 thread=threadPrivate
+java.lang.RuntimeException: outerPrivate
+  at com.shilapi.xcertplay.DiPlayActivity.onCreate0(/sdcard/private/filePrivate.kt:42)
+  at com.shilapi.xcertplay.DiPlayActivity.onCreate17(/sdcard/private/filePrivate.kt:45)
+  at org.example.SyntheticReceiver.dispatch(/sdcard/private/filePrivate.kt:43)
+  at invalid/classPrivate.methodPrivate(/sdcard/private/filePrivate.kt:44)
+caused by java.lang.IllegalStateException: Bearer messagePrivateBearer Basic messagePrivateBasic ice-pwd:messagePrivateIce
+""".trimIndent()
+        )
+        for (secret in listOf("threadPrivate", "outerPrivate", "messagePrivateBearer", "messagePrivateBasic", "messagePrivateIce", "filePrivate", "classPrivate", "methodPrivate")) {
+            assertFalse("Private data persisted in new crash: $secret", records[0].contains(secret))
+        }
+        for (record in records) {
+            crashFile.writeText(record)
+            for (action in listOf(DiagnosticLogAction.SAVE, DiagnosticLogAction.STOP_EXPORT)) {
+                AirPlayPersistence.saveDiagnosticLogLevel(context,
+                    if (action.stops) DiagnosticLogLevel.DEBUG else DiagnosticLogLevel.STANDARD)
+                DiagnosticLogActions.execute(context, action) { content, _ ->
+                    val bytes = ByteArrayOutputStream().also(content::writeTo).toByteArray()
+                    val report = if (action.stops) archiveReport(bytes) else String(bytes, Charsets.UTF_8)
+                    for (secret in listOf("threadPrivate", "outerPrivate", "messagePrivateBearer", "messagePrivateBasic", "messagePrivateIce", "filePrivate", "classPrivate", "methodPrivate")) {
+                        assertFalse("Private crash data escaped: $secret", report.contains(secret))
+                    }
+                    assertTrue(report.contains("crash atEpochMs=123 thread=[other]"))
+                    assertTrue(report.contains("java.lang.RuntimeException"))
+                    assertTrue(report.contains("caused by java.lang.IllegalStateException"))
+                    assertTrue(report.contains("com.shilapi.xcertplay.DiPlayActivity.onCreate0(:42)"))
+                    assertTrue(report.contains("com.shilapi.xcertplay.DiPlayActivity.onCreate17(:45)"))
+                    assertTrue(report.contains("org.example.SyntheticReceiver.dispatch(:43)"))
+                    DiagnosticExportStore.SavedReport(Uri.EMPTY, mimeType = content.mimeType)
+                }
+            }
+        }
+    }
+
     @Test fun retainedSettingsReportIncludesTheSameEvidence() {
         val activity = Robolectric.buildActivity(DiPlayActivity::class.java).get()
         val method = DiPlayActivity::class.java.getDeclaredMethod(
@@ -89,7 +136,7 @@ class DiagnosticProcessExportTest {
     }
 
     private fun assertEvidence(report: String) {
-        assertTrue(report, report.contains("java.lang.IllegalStateException: disconnected at [ip]"))
+        assertTrue(report, report.contains("java.lang.IllegalStateException"))
         assertTrue(report.contains("crash atEpochMs=42 thread=main"))
         assertTrue(report.contains("Process exits available=true count=1"))
         assertTrue(report.contains("reason=native_crash reasonCode=5 status=11 importance=100 pssKiB=2048 rssKiB=4096"))

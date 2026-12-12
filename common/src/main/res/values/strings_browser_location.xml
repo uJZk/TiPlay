@@ -3,4 +3,7 @@
     <string name="settings_browser_location_disable">Disable browser location</string>
     <string name="settings_browser_location_disable_description">Use the iPhone’s own location instead.</string>
     <string name="settings_browser_location_permission_reason">Location permission lets Android use high accuracy GPS to identify the browser’s coordinate system and supply location until it is confirmed.</string>
+    <string name="settings_wireless_location_permission_reason">Some wireless connections on older Android versions may need location permission.</string>
+    <string name="settings_browser_location_enabled_status">Browser location enabled</string>
+    <string name="settings_browser_location_disabled_status">Browser location disabled</string>
 </resources>

@@ -1,0 +1,6 @@
+<resources>
+    <string name="settings_iphone_bluetooth_permission">請允許附近裝置權限以選擇 iPhone。</string>
+    <string name="settings_iphone_bluetooth_enable">請開啟藍牙以選擇 iPhone。</string>
+    <string name="settings_iphone_bluetooth_access_unavailable">無法存取藍牙，請檢查權限與藍牙設定。</string>
+    <string name="settings_iphone_bluetooth_not_paired">此 iPhone 已不再配對，請在藍牙設定中重新配對。</string>
+</resources>
