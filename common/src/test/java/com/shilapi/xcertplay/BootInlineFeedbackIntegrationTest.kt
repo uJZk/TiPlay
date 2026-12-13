@@ -118,7 +118,9 @@ class BootInlineFeedbackIntegrationTest {
         assertTrue("feedback follows the triggering switch", result.positionInWindow.y >=
             row.positionInWindow.y + row.size.height - 1f)
         assertEquals(LiveRegionMode.Polite, result.config[SemanticsProperties.LiveRegion])
-        assertEquals(activity.getString(expected), result.config[SemanticsProperties.Text].single().text)
+        val state = activity.getString(expected)
+        assertEquals(if (id == "browser-start-on-boot") "$label · $state" else state,
+            result.config[SemanticsProperties.Text].single().text)
     }
 
     @Test fun phoneSwitchPersistsBothValuesAndShowsFeedbackUnderItsRow() {
@@ -133,9 +135,13 @@ class BootInlineFeedbackIntegrationTest {
         await("disabled persisted") { !AirPlayPersistence.loadAutoStartOnBoot(activity) &&
             countTag("browser-start-on-boot-feedback") == 1 &&
             feedback("browser-start-on-boot").fetchSemanticsNode().config[SemanticsProperties.Text].single().text ==
-                activity.getString(R.string.disabled_value) }
+                "$bootLabel · ${activity.getString(R.string.disabled_value)}" }
         switch().assertIsOff()
         assertFeedback("browser-start-on-boot", bootLabel, R.string.disabled_value)
+        compose.onNodeWithTag("browser-start-on-boot-feedback-dismiss", useUnmergedTree = true).performClick()
+        await("feedback can be dismissed") { countTag("browser-start-on-boot-feedback") == 0 }
+        switch().assertIsOff()
+        assertFalse(AirPlayPersistence.loadAutoStartOnBoot(activity))
     }
 
     /** Observe the actual SDK data model so merely enqueueing the old echo cannot satisfy the test. */

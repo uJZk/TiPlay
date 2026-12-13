@@ -325,7 +325,11 @@ internal class A2uiDiagnosticSavedDialog(
             clipboard.setPrimaryClip(clip)
             true
         } catch (_: Exception) { false }
-        feedback(ticket, if (copied) R.string.settings_report_path_copied else R.string.settings_logs_action_failed)
+        // Android 13+ confirms successful clipboard writes itself; failures still
+        // need an in-dialog explanation tied to the copy action.
+        if (!copied || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            feedback(ticket, if (copied) R.string.settings_report_path_copied else R.string.settings_logs_action_failed)
+        }
     }
     private fun openFolder(ticket: SavedTicket) {
         val current = report ?: return

@@ -20,8 +20,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.a2ui.A2uiSurface
 import androidx.compose.material3.a2ui.catalog.MaterialA2uiBasicCatalogV1Defaults
 import androidx.compose.material3.a2ui.catalog.materialA2uiBasicCatalogV1
@@ -134,17 +137,15 @@ internal class A2uiBooleanSettingView(
                                         else Switch(checked = displayed, onCheckedChange = null, enabled = enabled)
                                     }
                                     if (changeFailed) {
-                                        Text(activity.getString(if (valueUnknown) R.string.settings_change_unknown
-                                            else R.string.settings_change_incomplete),
-                                            modifier = Modifier.padding(top = 4.dp).testTag("$surfaceId-feedback")
-                                                .semantics { liveRegion = LiveRegionMode.Polite },
-                                            style = MaterialTheme.typography.bodySmall)
+                                        SettingChangeNotice(
+                                            activity.getString(if (valueUnknown) R.string.settings_change_unknown
+                                                else R.string.settings_change_incomplete),
+                                            "$surfaceId-feedback", { changeFailed = false })
                                     } else if (showChangeFeedback) changedValue?.let { changed ->
                                         val state = activity.getString(if (changed) R.string.enabled_value else R.string.disabled_value)
-                                        Text(feedbackText?.invoke(changed) ?: if (contextualFeedback) "$label · $state" else state,
-                                            modifier = Modifier.padding(top = 4.dp).testTag("$surfaceId-feedback")
-                                                .semantics { liveRegion = LiveRegionMode.Polite },
-                                            style = MaterialTheme.typography.bodySmall)
+                                        SettingChangeNotice(
+                                            feedbackText?.invoke(changed) ?: if (contextualFeedback) "$label · $state" else state,
+                                            "$surfaceId-feedback", { changedValue = null })
                                     }
                                     val description = this@A2uiBooleanSettingView.description?.let { activity.getString(it) }.orEmpty()
                                     if (description.isNotEmpty()) {
@@ -254,5 +255,19 @@ internal class A2uiBooleanSettingView(
         activeUpdater = null
         view.visibility = android.view.View.GONE
         view.disposeComposition()
+    }
+}
+
+/** The same in-flow Material feedback treatment used by settings actions. */
+@Composable
+private fun SettingChangeNotice(message: String, tag: String, dismiss: () -> Unit) {
+    Snackbar(modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        dismissAction = {
+            TextButton(onClick = dismiss, modifier = Modifier.testTag("$tag-dismiss"),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary)) {
+                Text(androidx.compose.ui.platform.LocalContext.current.getString(R.string.close))
+            }
+        }) {
+        Text(message, modifier = Modifier.testTag(tag).semantics { liveRegion = LiveRegionMode.Polite })
     }
 }

@@ -154,6 +154,15 @@ class BrowserDiagnosticResultUiTest {
         assertEquals("primary:Download/TiPlay", DocumentsContract.getDocumentId(opened.data!!))
         assertFalse(opened.data.toString().contains("report.zip"))
     }
+
+    @Config(sdk = [33])
+    @Test fun android13UsesSystemCopyConfirmationForSavedReport() {
+        val dialog = show()
+        click("copy")
+        await { activity.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString() == publicPath }
+        assertEquals(0, count("diagnostic-result-copy-feedback"))
+        assertTrue(dialog.isShowing)
+    }
     @Test fun savedReportShowsCleanupFailureWithoutHidingThePath() {
         show(warning = R.string.settings_report_cleanup_failed)
         assertTrue(nodeText("diagnostic-result-path").contains(publicPath))

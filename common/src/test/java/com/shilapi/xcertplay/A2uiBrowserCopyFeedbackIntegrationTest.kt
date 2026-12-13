@@ -135,6 +135,24 @@ class A2uiBrowserCopyFeedbackIntegrationTest {
         }
     }
 
+    @Test fun systemCopyConfirmationClearsEarlierFailureWithoutAnotherNotice() {
+        val calls = AtomicInteger()
+        val action = A2uiBrowserCopyActionView(activity, onCopy = {
+            val copied = calls.incrementAndGet() > 1
+            if (copied) controller.windowFocusChanged(false)
+            copied
+        },
+            systemConfirmsCopy = true)
+        try {
+            compose.runOnUiThread { activity.setContentView(action.view) }
+            ready()
+            compose.onNodeWithTag(actionTag).performClick()
+            assertResult(failure)
+            compose.onNodeWithTag(actionTag).performClick()
+            await { calls.get() == 2 && count(feedbackTag) == 0 }
+        } finally { compose.runOnUiThread { action.dispose() } }
+    }
+
     private class Gate {
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
@@ -334,6 +352,7 @@ class A2uiBrowserCopyFeedbackIntegrationTest {
         }
         try {
             for (scenario in 0..2) {
+                compose.runOnUiThread { clipboard.clearPrimaryClip() }
                 val attempts = AtomicInteger()
                 val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
                 val card = TeslaBrowserLinkCard(activity, indexing = false,
@@ -356,7 +375,11 @@ class A2uiBrowserCopyFeedbackIntegrationTest {
                 compose.onNodeWithTag(actionTag).performClick()
                 assertResult(failure)
                 compose.onNodeWithTag(actionTag).performClick()
-                assertResult(success)
+                if (Build.VERSION.SDK_INT < 33) assertResult(success)
+                else {
+                    await { attempts.get() >= 2 && clipboard.hasPrimaryClip() && count(feedbackTag) == 0 }
+                    assertEquals(0, countText(failure))
+                }
                 val clip = requireNotNull(clipboard.primaryClip)
                 assertTrue(clip.getItemAt(0).text.toString().startsWith("https://fixture.invalid/browser/"))
                 if (Build.VERSION.SDK_INT >= 33) assertTrue(

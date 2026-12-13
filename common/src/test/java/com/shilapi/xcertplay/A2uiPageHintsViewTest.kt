@@ -471,6 +471,31 @@ class A2uiPageHintsViewTest {
         assertNotRendered("New second")
     }
 
+    @Test fun simultaneousMultilineHintsDoNotOverlapEachOtherOrFollowingContent() {
+        val following = android.widget.TextView(activity).apply { text = "Following settings" }
+        val firstText = "A long connection status requiring attention. ".repeat(5)
+        val secondText = "A separate permission notice requiring attention. ".repeat(4)
+        compose.runOnUiThread {
+            container.addView(following, LinearLayout.LayoutParams(-1, -2))
+            hints.update(listOf("first" to firstText, "second" to secondText))
+        }
+        awaitHint("first", firstText)
+        awaitHint("second", secondText)
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.runOnUiThread { layoutHost(container) }
+            hints.view.height > 0 && following.height > 0
+        }
+        val first = compose.onNodeWithTag("connection_hint:first", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInWindow
+        val second = compose.onNodeWithTag("connection_hint:second", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInWindow
+        val position = IntArray(2)
+        compose.runOnUiThread { following.getLocationInWindow(position) }
+        assertTrue("The first notice must end before the second begins", first.bottom <= second.top)
+        assertTrue("Notices must end before the following setting", second.bottom <= position[1])
+    }
+
     private fun assertNoHintNodes() {
         val pageHint = SemanticsMatcher("page-wide hint") { node ->
             node.config.contains(SemanticsProperties.TestTag) &&

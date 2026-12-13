@@ -118,18 +118,21 @@ class A2uiBrowserCopyActionViewTest {
         val clipboard = activity.getSystemService(ClipboardManager::class.java)
         compose.runOnUiThread { clipboard.setPrimaryClip(ClipData.newPlainText("fixture", "fixture clipboard")) }
         compose.onNodeWithTag("browser-link-copy-action").performClick()
-        awaitTag("browser-link-copy-feedback")
+        await { clipboard.primaryClip?.getItemAt(0)?.text?.toString()?.contains("100.64.0.9:8088") == true }
         val clip = requireNotNull(clipboard.primaryClip)
         assertEquals("https://car.example/tiplay/?t=100.64.0.9:8088#c=1234", clip.getItemAt(0).text.toString())
         if (Build.VERSION.SDK_INT >= 33) {
             assertTrue(clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true)
         }
-        compose.onNodeWithText(activity.getString(R.string.settings_browser_link_copied)).assertExists()
-        val feedback = compose.onNodeWithTag("browser-link-copy-feedback").fetchSemanticsNode()
-        assertEquals(LiveRegionMode.Polite, feedback.config[SemanticsProperties.LiveRegion])
-        val currentButton = compose.onNodeWithTag("browser-link-copy-action").fetchSemanticsNode()
-        assertTrue("Feedback is below the action", feedback.boundsInWindow.top >= currentButton.boundsInWindow.bottom)
-        compose.runOnUiThread { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5)) }
+        if (Build.VERSION.SDK_INT < 33) {
+            awaitTag("browser-link-copy-feedback")
+            compose.onNodeWithText(activity.getString(R.string.settings_browser_link_copied)).assertExists()
+            val feedback = compose.onNodeWithTag("browser-link-copy-feedback").fetchSemanticsNode()
+            assertEquals(LiveRegionMode.Polite, feedback.config[SemanticsProperties.LiveRegion])
+            val currentButton = compose.onNodeWithTag("browser-link-copy-action").fetchSemanticsNode()
+            assertTrue("Feedback is below the action", feedback.boundsInWindow.top >= currentButton.boundsInWindow.bottom)
+            compose.runOnUiThread { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5)) }
+        }
         compose.onNodeWithTag("browser-link-copy-feedback").assertDoesNotExist()
         compose.runOnUiThread {
             HotspotExtraAddressSettings.saveAddress(activity, address("100.64.0.10"))
@@ -138,7 +141,9 @@ class A2uiBrowserCopyActionViewTest {
         awaitTag("browser-link-copy-action")
         compose.onNodeWithTag("browser-link-copy-feedback").assertDoesNotExist()
         compose.onNodeWithTag("browser-link-copy-action").performClick()
-        awaitTag("browser-link-copy-feedback")
+        await { clipboard.primaryClip?.getItemAt(0)?.text?.toString()?.contains("100.64.0.10:8088") == true }
+        if (Build.VERSION.SDK_INT < 33) awaitTag("browser-link-copy-feedback")
+        else compose.onNodeWithTag("browser-link-copy-feedback").assertDoesNotExist()
         val updated = requireNotNull(clipboard.primaryClip)
         assertEquals("https://car.example/tiplay/?t=100.64.0.10:8088#c=1234", updated.getItemAt(0).text.toString())
         if (Build.VERSION.SDK_INT >= 33) {
@@ -183,7 +188,9 @@ class A2uiBrowserCopyActionViewTest {
             val originalAction = parent.findViewWithTag<View>("browser_link_copy_action")
             val clipboard = activity.getSystemService(ClipboardManager::class.java)
             compose.onNodeWithTag("browser-link-copy-action").performClick()
-            awaitTag("browser-link-copy-feedback")
+            await { clipboard.primaryClip?.getItemAt(0)?.text?.toString()?.contains("169.254.111.111:8088") == true }
+            if (Build.VERSION.SDK_INT < 33) awaitTag("browser-link-copy-feedback")
+            else compose.onNodeWithTag("browser-link-copy-feedback").assertDoesNotExist()
             assertEquals("https://car.example/tiplay/?t=169.254.111.111:8088#c=1234",
                 clipboard.primaryClip!!.getItemAt(0).text.toString())
 

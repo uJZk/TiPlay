@@ -210,13 +210,8 @@ class BrowserPairingUiIntegrationTest {
         val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         compose.runOnUiThread { clipboard.clearPrimaryClip() }
         click("browser-link-copy-action")
-        // Feedback is rendered only after the real SDK interceptor invokes onCopy successfully.
-        awaitStage("copy-sdk-success-feedback") {
-            count("browser-link-copy-feedback") == 1 &&
-                compose.onAllNodes(hasText(activity.getString(R.string.settings_browser_link_copied)))
-                    .fetchSemanticsNodes().size == 1
-        }
         awaitStage("clipboard-present") { clipboard.hasPrimaryClip() }
+        assertEquals("Android 13 supplies the copy confirmation", 0, count("browser-link-copy-feedback"))
         val copied = safe("clipboard-read") { requireNotNull(clipboard.primaryClip).getItemAt(0).text.toString() }
         val matchingFields = safe("fragment-parse") {
             codeFields(requireNotNull(android.net.Uri.parse(copied).encodedFragment))

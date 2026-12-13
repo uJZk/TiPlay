@@ -469,7 +469,7 @@ internal class BrowserMainSettingsMenu(
                 R.string.settings_browser_boot_connect, description = null,
                 read = { AirPlayPersistence.loadAutoStartOnBoot(activity) },
                 save = { AirPlayPersistence.saveAutoStartOnBoot(activity, it) },
-                showChangeFeedback = true)
+                showChangeFeedback = true, contextualFeedback = true)
             session.addView(requireNotNull(bootControl).view, LinearLayout.LayoutParams(-1, -2))
         }
         val browser = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }

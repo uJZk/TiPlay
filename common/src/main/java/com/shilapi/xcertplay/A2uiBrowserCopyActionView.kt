@@ -50,6 +50,7 @@ import kotlinx.coroutines.withContext
 internal class A2uiBrowserCopyActionView(
     private val activity: Activity,
     private val onCopy: () -> Boolean,
+    private val systemConfirmsCopy: Boolean = false,
     private val processorFactory: (A2uiCatalog, A2uiActionInterceptor) -> Processor = { catalog, interceptor ->
         A2uiMessageProcessor(catalogs = listOf(catalog), interceptors = listOf(interceptor))
     },
@@ -202,10 +203,16 @@ internal class A2uiBrowserCopyActionView(
                                     if (activeBinding === binding && dispatch != null) {
                                         try {
                                             if (canInteract(host, binding)) {
+                                                // A new attempt replaces an earlier result even if the
+                                                // system clipboard overlay takes window focus afterward.
+                                                inlineFeedback.clearFeedback()
                                                 val copied = onCopy()
-                                                if (canInteract(host, binding)) inlineFeedback.show(
-                                                    if (copied) R.string.settings_browser_link_copied
-                                                    else R.string.settings_browser_link_copy_failed, pendingClick)
+                                                if (canInteract(host, binding)) {
+                                                    // Android 13+ shows its own clipboard confirmation.
+                                                    if (!copied || !systemConfirmsCopy) inlineFeedback.show(
+                                                        if (copied) R.string.settings_browser_link_copied
+                                                        else R.string.settings_browser_link_copy_failed, pendingClick)
+                                                }
                                             }
                                         } finally {
                                             if (activeBinding === binding && pendingDispatch === dispatch) {

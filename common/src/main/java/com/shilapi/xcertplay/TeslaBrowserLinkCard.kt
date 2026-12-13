@@ -79,7 +79,8 @@ internal class TeslaBrowserLinkCard(
             parent.addView(linkText(pageAddress))
         }
         if (hintReporter != null) {
-            val copyAction = A2uiBrowserCopyActionView(activity, onCopy = { copy(copyPageLink, showLegacyToast = false) })
+            val copyAction = A2uiBrowserCopyActionView(activity, onCopy = { copy(copyPageLink, showLegacyToast = false) },
+                systemConfirmsCopy = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
             parent.addView(copyAction.view, LinearLayout.LayoutParams(-1, -2))
         } else {
             // Keep the upstream card's existing native path.
