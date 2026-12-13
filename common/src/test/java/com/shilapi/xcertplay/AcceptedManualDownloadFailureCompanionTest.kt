@@ -23,6 +23,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -411,6 +412,15 @@ class AcceptedManualDownloadFailureCompanionTest {
         await { compose.onAllNodes(hasTestTag("update_download_feedback"), useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithTag("update-channel-action").assertIsEnabled()
         wheelToTop(activity, scroll)
+        // The introductory card may put the channel just below a short viewport.
+        // Reach it using the same routed wheel that a user can use on the page.
+        var moves = 0
+        while (!compose.onNodeWithTag("update-channel-action").isDisplayed() && moves++ < 24) {
+            val before = scroll.scrollY
+            val result = wheel(activity, scroll, -1f)
+            assertTrue("decor accepts wheel moving toward the channel", result.first)
+            assertTrue("wheel moves the viewport toward the channel", result.second > before)
+        }
         compose.onNodeWithTag("update-channel-action").assertIsDisplayed().performClick()
         await { compose.onAllNodes(hasTestTag("update-channel-BETA")).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithTag("update-channel-BETA").performClick()

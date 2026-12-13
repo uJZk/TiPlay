@@ -13,6 +13,11 @@ their own validation. A later focused run passed the new phone theme refresh,
 the about page, both service task suites and all 17 hotspot editor cases. It
 also found one checklist fixture accessing a destroyed Activity; its assertion
 was corrected and needs the final full-suite rerun.
+The corrected destroyed-Activity assertion passed on rerun. A full run then
+exposed a narrow-screen about test that assumed the update channel was visible
+at the page top; the redesigned introduction requires a short scroll. Both
+manual-download companion cases passed after exercising routed wheel scrolling
+to the channel, but the interrupted full run still needs to be repeated.
 
 For the beta.68 settings-feedback changes, a focused final run passed 44 copy
 and boot-feedback cases, including a simulated system overlay taking focus after
