@@ -14,6 +14,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.a2ui.A2uiSurface
 import androidx.compose.material3.a2ui.catalog.MaterialA2uiBasicCatalogV1Defaults
@@ -28,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -49,12 +51,13 @@ internal class A2uiAboutTextView(
     private val bodyTopPaddingDp: Int = 8,
     private val bodyBold: Boolean = false,
     private val bodyCentered: Boolean = false,
+    private val card: Boolean = false,
 ) {
     val view = ComposeView(activity).apply {
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
         setContent {
-            val catalog = remember(activity, bodyTopPaddingDp, bodyBold, bodyCentered) {
-                aboutTextCatalog(activity, bodyTopPaddingDp, bodyBold, bodyCentered)
+            val catalog = remember(activity, bodyTopPaddingDp, bodyBold, bodyCentered, card) {
+                aboutTextCatalog(activity, bodyTopPaddingDp, bodyBold, bodyCentered, card)
             }
             val processor = remember(catalog) { processorFactory(catalog) }
             LaunchedEffect(processor) {
@@ -75,7 +78,14 @@ internal class A2uiAboutTextView(
             }
             val surfaces by processor.activeSurfaces.collectAsState()
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                surfaces.firstOrNull()?.let { A2uiSurface(it) }
+                surfaces.firstOrNull()?.let {
+                    if (card) {
+                        Surface(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceVariant) {
+                            androidx.compose.foundation.layout.Box(Modifier.padding(20.dp)) { A2uiSurface(it) }
+                        }
+                    } else A2uiSurface(it)
+                }
             }
         }
     }
@@ -83,15 +93,13 @@ internal class A2uiAboutTextView(
 
 /** Text consumes the A2UI value and variant; only headings receive heading semantics. */
 internal fun aboutTextCatalog(activity: Activity, bodyTopPaddingDp: Int = 8,
-    bodyBold: Boolean = false, bodyCentered: Boolean = false): A2uiCatalog {
+    bodyBold: Boolean = false, bodyCentered: Boolean = false, card: Boolean = false): A2uiCatalog {
     val ui = TiPlayNativeUi(activity)
     val body = ui.label("")
     val headingView = ui.label("", heading = true)
     val density = activity.resources.displayMetrics.scaledDensity
     val bodySize = body.textSize / density
     val headingSize = headingView.textSize / density
-    val bodyColor = Color(body.currentTextColor)
-    val headingColor = Color(headingView.currentTextColor)
     return materialA2uiBasicCatalogV1(
         image = MaterialA2uiBasicCatalogV1Defaults.image { _, _, _, _, _ -> },
         video = MaterialA2uiBasicCatalogV1Defaults.video { _, _, _ -> },
@@ -111,9 +119,16 @@ internal fun aboutTextCatalog(activity: Activity, bodyTopPaddingDp: Int = 8,
                     else -> bodyTopPaddingDp.dp
                 }
                 val semantics = if (isHeading) Modifier.semantics { heading() } else Modifier
+                val uiMode = LocalConfiguration.current.uiMode
+                val colors = remember(activity, uiMode) {
+                    val currentUi = TiPlayNativeUi(activity)
+                    Color(currentUi.label("").currentTextColor) to Color(currentUi.label("", heading = true).currentTextColor)
+                }
                 Text(text, modifier = modifier.fillMaxWidth().padding(top = top).then(semantics),
-                    fontSize = (if (isHeading) headingSize else bodySize).sp,
-                    color = if (isHeading) headingColor else bodyColor,
+                    fontSize = (if (card && variant == A2uiBasicCatalogV1.Text.Variant.H1) 26f
+                        else if (isHeading) headingSize else bodySize).sp,
+                    color = if (card) MaterialTheme.colorScheme.onSurfaceVariant
+                        else if (isHeading) colors.second else colors.first,
                     fontWeight = if (variant == A2uiBasicCatalogV1.Text.Variant.H1 || (!isHeading && bodyBold))
                         FontWeight.Bold else FontWeight.Normal,
                     textAlign = if (!isHeading && bodyCentered) TextAlign.Center else null)

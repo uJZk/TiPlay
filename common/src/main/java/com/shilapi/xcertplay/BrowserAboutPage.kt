@@ -24,13 +24,13 @@ internal object BrowserAboutPage {
             AboutTextLine(activity.getString(R.string.settings_phone_about_tagline), "body"),
             AboutTextLine(version, "h2"),
             AboutTextLine(activity.getString(R.string.settings_phone_about_description), "body"),
-        ))
+        ), card = true)
         content.addView(introduction.view.also(spacing::section), LinearLayout.LayoutParams(-1, -2))
         updates(content)
         val openSource = A2uiAboutTextView(activity, "about-open-source", listOf(
             AboutTextLine(activity.getString(R.string.made_possible_by_open_source), "h3"),
             AboutTextLine(activity.getString(R.string.receiver_based_on_xcertplay_licensed_under_gpl_3_0_diplay), "body"),
-        ))
+        ), card = true)
         content.addView(openSource.view.also(spacing::section), LinearLayout.LayoutParams(-1, -2))
         spacing.normalizeSpacing(content, recursive = true)
         return spacing.page(content, onAccessibilityInteraction = onAccessibilityInteraction,

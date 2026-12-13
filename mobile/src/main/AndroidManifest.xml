@@ -23,19 +23,18 @@
             android:exported="true"
             android:screenOrientation="user"
             android:theme="@style/Theme.TiPlayNative" tools:replace="android:theme,android:screenOrientation">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
         </activity>
         <activity android:name="com.shilapi.xcertplay.ImageCropActivity"
             android:screenOrientation="user"
             tools:replace="android:screenOrientation">
         </activity>
         <activity android:name="com.shilapi.xcertplay.FirstUseActivity"
-            android:exported="true"
-            android:theme="@style/Theme.TiPlayNative">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:exported="false"
+            android:theme="@style/Theme.TiPlayNative" />
 
         <meta-data
             android:name="android.allow_multiple_resumed_activities"

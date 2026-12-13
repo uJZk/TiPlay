@@ -113,7 +113,7 @@ class A2uiPermissionSummaryTest {
 
     private fun newController(reviewing: Boolean = false): ActivityController<FirstUseActivity> =
         Robolectric.buildActivity(FirstUseActivity::class.java,
-            Intent(context, FirstUseActivity::class.java).putExtra(FirstUseActivity.REVIEW, reviewing)).also {
+            Intent(context, FirstUseActivity::class.java)).also {
             it.get().scheduleOpenUpdateCheck = {}
             it.get().permissionSummaryProcessorFactory = { catalog -> observedProcessor(catalog) }
             observedHosts.add(it.get())

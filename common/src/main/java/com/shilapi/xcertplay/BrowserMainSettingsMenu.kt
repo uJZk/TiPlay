@@ -140,6 +140,10 @@ internal class BrowserMainSettingsMenu(
     }.apply { trackingVisibility = true; orientation = LinearLayout.VERTICAL }
     val view: View = if (setupOnly) content else spacing.page(content, ::retireHiddenFields,
         onExplicitHidden = ::retireEndpointEditor)
+    fun refreshSystemAppearance() {
+        ui.applyWindow(activity)
+        ui.refreshColors(view)
+    }
     val status = A2uiReceiverStatusView(activity)
     private val hints = hintsFactory(activity)
     private var languageControl: A2uiBrowserLanguageView? = null
@@ -565,7 +569,7 @@ internal class BrowserMainSettingsMenu(
                             control.showPersistentFeedback(R.string.settings_help_open_failed, lease)
                     }
                     try {
-                        openHelp(Intent(activity, FirstUseActivity::class.java).putExtra(FirstUseActivity.REVIEW, true))
+                        openHelp(Intent(activity, FirstUseActivity::class.java))
                     } catch (_: ActivityNotFoundException) {
                         showOpenFailure()
                     } catch (_: SecurityException) {

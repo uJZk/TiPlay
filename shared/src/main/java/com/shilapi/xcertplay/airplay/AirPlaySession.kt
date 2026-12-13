@@ -3,7 +3,7 @@ package com.shilapi.xcertplay.airplay
 import com.shilapi.xcertplay.diagnostics.RawTraffic
 import android.util.Log
 import com.shilapi.xcertplay.mfi.MfiAuthenticator
-import com.shilapi.xcertplay.receiver.ReceiverDiscoveryInfo
+import com.shilapi.xcertplay.receiver.ReceiverLegacyHandoff
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -653,7 +653,6 @@ class AirPlaySession(
         var closeReason = "session closed"
         var closeBoundary = CarPlayConnectionCloseReason.CONTROL_STOPPED
         var carPlayProtocolSelected = false
-        var receiverDiscovery: ReceiverDiscoveryInfo.Discovery? = null
         try {
             if (closed.get()) return
             com.shilapi.xcertplay.network.TcpLiveness.configure(socket) { debugLog(it) }
@@ -688,13 +687,13 @@ class AirPlaySession(
                     val unselectedPlaintext = !carPlayProtocolSelected && cipher == null &&
                         !pairSetup.complete && !pairVerify.isVerified && !recorded && activeStreams.isEmpty()
                     if (unselectedPlaintext &&
-                        ReceiverDiscoveryInfo.isLegacyStart(request)) {
+                        ReceiverLegacyHandoff.isLegacyStart(request)) {
                         legacyConnection = true
                         output.flush()
                         val queued = parsed.messages.drop(requestIndex)
                         val legacyInput = SequenceInputStream(ByteArrayInputStream(accumulated), input)
                         debugLog("airplay legacy handoff queuedRequests=${queued.size} bufferedBytes=${accumulated.size}")
-                        val served = ReceiverDiscoveryInfo.serveLegacyConnection(socket, legacyInput, queued, receiverDiscovery)
+                        val served = ReceiverLegacyHandoff.serveLegacyConnection(socket, legacyInput, queued)
                         if (!served) {
                             val response = RtspMessage.Response(status = 503, statusText = "Service Unavailable")
                             output.write(RtspMessage.buildResponse(request, response))
@@ -703,11 +702,8 @@ class AirPlaySession(
                         closeReason = if (served) "legacy receiver completed" else "legacy receiver unavailable"
                         return
                     }
-                    val bluetoothProbe = unselectedPlaintext && ReceiverDiscoveryInfo.isBluetoothProbe(request)
-                    if (bluetoothProbe) legacyConnection = true else {
-                        carPlayProtocolSelected = true
-                        legacyConnection = false
-                    }
+                    carPlayProtocolSelected = true
+                    legacyConnection = false
                     val cseq = request.headers["cseq"] ?: "-"
                     val path = request.path.lowercase()
                     val showInDebugOverlay =
@@ -727,11 +723,7 @@ class AirPlaySession(
                             "bodyHex=${request.body.toHex()}",
                     )
                     val response = try {
-                        if (bluetoothProbe) {
-                            val discovery = requireNotNull(ReceiverDiscoveryInfo.discover(request, receiverDiscovery))
-                            receiverDiscovery = discovery
-                            discovery.response
-                        } else handle(request)
+                        handle(request)
                     } catch (error: Exception) {
                         Log.e(TAG, "airplay handler failed " +
                             AirPlayControlDiagnostics.request(request.method, request.path, request.body.size) +

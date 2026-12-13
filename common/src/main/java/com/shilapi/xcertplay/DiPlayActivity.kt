@@ -1077,6 +1077,10 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (updateInterfaceSize(newConfig)) return
+        if (AirPlayPersistence.isPhoneBrowserMode(this)) {
+            theme.applyStyle(R.style.Theme_TiPlayNative, true)
+            TiPlayNativeUi(this).applyWindow(this)
+        }
         refreshAppearance()
         render()
     }

@@ -4,7 +4,7 @@ TiPlay's experimental receiver sends ordinary AirPlay mirroring, unprotected URL
 video, photos and audio to the paired car browser. It starts when TiPlay opens,
 subject to Android local-network permission. Its Bonjour name **TiPlay AirPlay**,
 listener and pairing identity are separate from CarPlay's **TiPlay** entry.
-The RAOP/AirPlay 2 audio, BLE hints, three-choice trust and pure-audio music controls
+The RAOP/AirPlay 2 audio, three-choice trust and pure-audio music controls
 described here shipped in beta.23/v95 on the beta.22/code64 base;
 current maintenance status is recorded in [Build](Build.md#beta59-release).
 The [published beta.57 reference](Build.md#beta57-release) retains its separate identity.
@@ -87,8 +87,8 @@ about 15 ms of RECORD 200. On November 30, 2026, the user confirmed that first-a
 Beta.59 removes the A/B/C/D experiment from both Advanced settings entries, along
 with its enum, resources and preference reader. Existing saved experiment values
 are ignored; no identity or remembered approval is cleared. Automatic browser
-codec capabilities and normal BLE discovery apply again. No separate first-use
-codec, pairing or discovery override remains.
+codec capabilities apply again. No separate first-use codec or pairing override remains.
+The later AirPlay Bluetooth beacon was removed at the user’s request; discovery uses Bonjour.
 
 The user reported A/B/C unchanged and D unable to connect. The
 [frozen beta.58 procedure](https://github.com/uJZk/TiPlay/blob/61855464c5e2fa06ffdbdd7b4e4f83dfd22d3cdb/docs/AirPlay.md#mirror-startup-experiments)
@@ -97,43 +97,20 @@ identify D's wire failure or prove a first-attempt cause. The
 [architecture remediation](AirPlay-startup-audit.md#remediation) is separate from
 physical verification of CarPlay/AirPlay coexistence.
 
-## Nearby Bluetooth discovery
+## Network discovery
 
-By default, when Android supports BLE advertising and Nearby devices permission is granted,
-the receiver advertises an Apple Continuity AirPlay-target hint (manufacturer `0x004C`,
-message `0x09`) with its IPv4 address and configuration seed. The sender does not have
-to join the receiver's network before receiving the BLE hint. Bluetooth discovery does
-not carry media or configure Wi-Fi. Android's public API does not expose Apple's AWDL,
-so cross-network appearance in the iOS AirPlay picker and peer-to-peer playback are
-not guaranteed; Bonjour resolution and a reachable network path are still needed.
+AirPlay uses Bonjour on a reachable network. The iPhone and Android receiver must
+have network reachability; the former optional Bluetooth discovery beacon and its
+special CarPlay-listener probe have been removed. This does not remove Bluetooth
+used by CarPlay or vehicle audio.
 
-Advertising follows the receiver lifecycle, refreshes after permission/radio/address
-changes and ignores retired callbacks. Unsupported BLE or denied permission leaves
-LAN Bonjour and CarPlay running. No Bluetooth pairing, scan or device-name change
-is performed. The observed packet reference is
-[Continuity AirPlay target](https://github.com/furiousMAC/continuity/blob/d9fa98bddafbfa3baafc84e37a417d78a0598546/messages/airplay_target.md);
-real iPhone picker behavior remains a device acceptance check.
-
-The beta.55 special TCP `GET /info?txtAirPlay&txtRAOP` handler returned ordinary
-receiver identity/TXT on the main CarPlay endpoint without moving the subsequent
-protocol pipeline. That design is incomplete: public FairPlay and ordinary SETUP
-then reach CarPlay processing. Beta.56's source correction hands the
-complete classified legacy connection to the ordinary receiver before handling
-those requests, preserving original peer/socket, pre-read and pipelined bytes,
-existing twelve-slot admission and exact owner lifetime. Normal MFi/CarPlay remains
-on its own path; active CarPlay/audio must not be retired by ordinary handoff.
-Unavailable/retired receivers must fail explicitly, not return stale ordinary info
-or empty successful handshake replies. No loopback proxy, invented port field,
-redirect assumption or isolated synthesized FairPlay response repairs this contract.
-
-Requested TXT values remain actual DNS-SD one-byte length-prefixed records from
-the current ordinary configuration. The BLE hint carries no service port.
-[UxPlay's receiver](https://github.com/FDH2/UxPlay/blob/48f5ce47c9ef694afccfac907c9e8828329657fe/lib/raop.c)
-serves BT info, pairing, FairPlay and SETUP on the same ordinary server; its
-[TXT handling](https://github.com/FDH2/UxPlay/blob/48f5ce47c9ef694afccfac907c9e8828329657fe/lib/raop_handlers.h)
-does not establish a cross-listener substitution design. The latest beta.57
-capture retains full ordinary FairPlay/SETUP handoff; the remaining boundary is
-the absent first type110 despite successful in-session info fallback.
+The fixed CarPlay listener still hands a classified legacy FairPlay connection to
+the ordinary receiver, preserving the peer/socket, buffered and pipelined bytes,
+twelve-slot admission and receiver ownership. Normal MFi/CarPlay remains on its
+own path. A retired or unavailable receiver rejects handoff rather than returning
+an empty successful FairPlay reply. Ordinary receiver /info and Bonjour still
+share the current profile. Physical iPhone discovery and playback require device
+verification after this removal.
 
 ## Mirror startup evidence
 
@@ -167,7 +144,7 @@ outgoing info body, response sequence or FairPlay mode.
 
 Per-ReceiverServer accept IDs progress c1→c2→c3 without an observed reset.
 Lifecycle source supports the same continuing receiver; no globally unique runtime
-object token is captured. Viewport changes replace config fields and refresh
+object token is captured. In that historical build, viewport changes replaced config fields and refreshed
 BLE/Bonjour on that server; they do not recreate it, reset identity or release
 its lease. CarPlay/wireless attempts restarting are not receiver recreation.
 The observation timer in that build logged the missing stream. A simple receiver cold-start warmup, more waiting or more NTP samples
@@ -207,7 +184,7 @@ it after asynchronous probes. A running CarPlay connection can retain its H.265
 snapshot while the ordinary receiver updates independently. This timing pattern
 predates migration; no old-device profile or timing capture establishes a change.
 
-Later changes added ordinary BLE discovery and moved initial consent/preparation
+Later changes added the now-retired BLE discovery and moved initial consent/preparation
 to type110 in beta.23, then disabled
 mirror-profile legacy pairing bit27 in beta.40. Both observed first/retry sessions
 use unpaired FairPlay successfully. Independent legacy pairing and synthetic-frame

@@ -60,7 +60,7 @@ class FirstUseMissingConfirmationIntegrationTest {
     private val app get() = RuntimeEnvironment.getApplication()
     private var controller: ActivityController<FirstUseActivity>? = null
     private val activity get() = requireNotNull(controller).get()
-    private val completed get() = app.getSharedPreferences("tiplay_first_use", 0).getBoolean("setup_completed", false)
+    private val completed get() = activity.isFinishing
 
     @Before fun setup() {
         AppLocale.save(app, AppLocale.SYSTEM)
@@ -92,7 +92,7 @@ class FirstUseMissingConfirmationIntegrationTest {
         continueFactory: ((A2uiCatalog, A2uiActionInterceptor) -> Processor)? = null,
         continueDispatchObserved: (() -> Unit)? = null) {
         controller = Robolectric.buildActivity(FirstUseActivity::class.java,
-            Intent(app, FirstUseActivity::class.java).putExtra(FirstUseActivity.REVIEW, review)).also {
+            Intent(app, FirstUseActivity::class.java)).also {
             it.get().scheduleOpenUpdateCheck = {}
             it.get().prepareVpn = {
                 if (vpnThrows) throw IllegalStateException("synthetic VPN failure")
@@ -166,8 +166,7 @@ class FirstUseMissingConfirmationIntegrationTest {
     private fun confirm() = compose.onNodeWithTag("onboarding-missing-confirm").performClick()
     private fun assertCompletedOnce() {
         await { completed && activity.isFinishing }
-        assertNotNull(shadowOf(activity).nextStartedActivity)
-        assertNull("A confirmed choice must navigate once", shadowOf(activity).nextStartedActivity)
+        assertNull("The checklist closes without launching another activity", shadowOf(activity).nextStartedActivity)
     }
 
     @Test fun ordinaryHostFocusDoesNotDismissAnOpenConfirmation() {
@@ -192,7 +191,7 @@ class FirstUseMissingConfirmationIntegrationTest {
     @Test fun airPlayOnlyMissingRuntimeAllowsCancelThenExplicitConfirmation() {
         BrowserCarPlaySettings.setDisabled(app, true)
         AirPlayReceiverSettings.setDisabled(app, false)
-        shadowOf(app).denyPermissions(Manifest.permission.BLUETOOTH_ADVERTISE)
+        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         open()
         clickContinue(); dialog(); cancel()
         clickContinue(); dialog(); confirm(); assertCompletedOnce()

@@ -1,7 +1,7 @@
 package com.shilapi.xcertplay.airplay
 
 import com.shilapi.xcertplay.receiver.ReceiverConfig
-import com.shilapi.xcertplay.receiver.ReceiverDiscoveryInfo
+import com.shilapi.xcertplay.receiver.ReceiverLegacyHandoff
 import com.shilapi.xcertplay.receiver.ReceiverAudioCapabilities
 import com.shilapi.xcertplay.receiver.ReceiverDeviceTrust
 import com.shilapi.xcertplay.receiver.ReceiverPlay
@@ -14,7 +14,6 @@ import com.shilapi.xcertplay.web.BrowserDisplaySource
 import com.shilapi.xcertplay.web.WebMediaSink
 import com.shilapi.xcertplay.web.WebVideoHub
 import com.shilapi.xcertplay.web.WebVideoRecords
-import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -37,91 +36,10 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
-class AirPlayBleDiscoverySocketTest {
-    @Test fun firstBtRequestReturnsOrdinaryReceiverInfoAndBothBonjourTxtRecords() {
-        val receiver = ReceiverConfig("ordinary-receiver", "02:11:22:33:44:55", AirPlayIdentity.generate(), hevcEnabled = true)
-        val lease = ReceiverDiscoveryInfo.register { receiver }
-        try {
-            withSession { peer, _, _, _ ->
-                val response = exchange(peer, "GET", "/info?txtAirPlay&txtRAOP", mapOf("X-Apple-QR" to "BT"))
-                assertEquals("200", response.path)
-                assertFalse(response.body.isEmpty())
-                assertEquals("application/x-apple-binary-plist", response.headers["content-type"])
-                assertFalse(response.headers.containsKey("cseq"))
-                val info = BplistCodec.decode(response.body) as Map<*, *>
-                assertEquals(receiver.deviceId, info["deviceID"])
-                assertEquals(receiver.name, info["name"])
-                assertArrayEquals(receiver.identity.publicKey, info["pk"] as ByteArray)
-                assertEquals(receiver.features, (info["features"] as Number).toLong())
-                assertEquals(receiver.txt, decodeTxt(info["txtAirPlay"] as ByteArray))
-                assertEquals(receiver.raopTxt, decodeTxt(info["txtRAOP"] as ByteArray))
-                assertFalse(info.containsKey("port"))
-            }
-        } finally { lease.close() }
-    }
-
-    @Test fun normalInfoAndPairingKeepTheCarPlayProfileAfterDiscovery() {
-        val receiver = ReceiverConfig("ordinary-receiver", "02:11:22:33:44:55", AirPlayIdentity.generate())
-        val reads = AtomicInteger()
-        val lease = ReceiverDiscoveryInfo.register { reads.incrementAndGet(); receiver }
-        try {
-            withSession { peer, session, config, identity ->
-                assertEquals("200", exchange(peer, "GET", "/info?txtAirPlay&txtRAOP", mapOf("X-Apple-QR" to "BT")).path)
-                val response = exchange(peer, "GET", "/info", mapOf("CSeq" to "1"))
-                val info = BplistCodec.decode(response.body) as Map<*, *>
-                assertEquals(config.deviceId, info["deviceID"])
-                assertEquals(config.deviceName, info["name"])
-                assertFalse(info.containsKey("txtAirPlay"))
-                assertFalse(info.containsKey("txtRAOP"))
-                val setup = exchange(peer, "POST", "/pair-setup", mapOf("CSeq" to "2"),
-                    Tlv8Codec.encode(listOf(Tlv8Item(6, byteArrayOf(1)))))
-                assertEquals("application/pairing+tlv8", setup.headers["content-type"])
-                val setupTlv = Tlv8Codec.decode(setup.body)
-                assertArrayEquals(byteArrayOf(2), setupTlv[6])
-                assertTrue(setupTlv.getValue(2).isNotEmpty())
-                val ephemeral = AirPlayCrypto.x25519Generate()
-                val verify = exchange(peer, "POST", "/pair-verify", mapOf("CSeq" to "3"),
-                    Tlv8Codec.encode(listOf(Tlv8Item(6, byteArrayOf(1)), Tlv8Item(3, ephemeral.publicKey))))
-                assertEquals("application/pairing+tlv8", verify.headers["content-type"])
-                val verifyTlv = Tlv8Codec.decode(verify.body)
-                val shared = AirPlayCrypto.x25519Shared(ephemeral.privateKey, verifyTlv.getValue(3))
-                val key = AirPlayCrypto.hkdfSha512(shared, "Pair-Verify-Encrypt-Salt".asciiBytes(),
-                    "Pair-Verify-Encrypt-Info".asciiBytes())
-                val accessory = Tlv8Codec.decode(AirPlayCrypto.chachaOpen(key,
-                    AirPlayCrypto.nonceLabel("PV-Msg02"), verifyTlv.getValue(5)))
-                assertEquals(identity.pairingId, accessory.getValue(1).toString(Charsets.UTF_8))
-                assertTrue(AirPlayCrypto.ed25519Verify(identity.publicKey,
-                    concatBytes(verifyTlv.getValue(3), accessory.getValue(1), ephemeral.publicKey), accessory.getValue(10)))
-                assertFalse(session.pairSetup.complete)
-                assertFalse(session.pairVerify.isVerified)
-                assertEquals(1, reads.get())
-                assertTrue(session.activeStreams.isEmpty())
-            }
-        } finally { lease.close() }
-    }
-
-    @Test fun disabledReceiverDoesNotReturnSuccessfulOrStaleDiscoveryInfo() {
-        val lease = ReceiverDiscoveryInfo.register {
-            ReceiverConfig("retired", "02:11:22:33:44:55", AirPlayIdentity.generate())
-        }
-        lease.close()
-        withSession { peer, _, _, _ ->
-            val response = exchange(peer, "GET", "/info?txtAirPlay&txtRAOP", mapOf("X-Apple-QR" to "BT"))
-            assertEquals("503", response.path)
-            assertTrue(response.body.isEmpty())
-        }
-    }
-
-    @Test fun discoveryThenNewConnectionsCompleteFairPlayControlMirrorAndRememberedConsentOnTheSameEndpoint() {
+class AirPlayLegacyHandoffSocketTest {
+    @Test fun newConnectionsCompleteFairPlayControlMirrorAndRememberedConsentOnTheSameEndpoint() {
         ReceiverFixture().use { fixture ->
             ControlEndpoint().use { endpoint ->
-                endpoint.peer().use { peer ->
-                    val info = BplistCodec.decode(peer.request("GET", "/info?txtAirPlay&txtRAOP",
-                        headers = mapOf("X-Apple-QR" to "BT")).body) as Map<*, *>
-                    assertEquals(fixture.receiver.displayConfig.deviceId, info["deviceID"])
-                    assertArrayEquals(fixture.receiver.displayConfig.identity.publicKey, info["pk"] as ByteArray)
-                }
-                await { endpoint.legacyClosed.get() == 1 }
                 for (session in listOf("11111111-2222-3333-4444-555555555555", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")) {
                     endpoint.peer().use { peer ->
                         prepareAndMirror(peer, fixture, session)
@@ -130,7 +48,7 @@ class AirPlayBleDiscoverySocketTest {
                     await { fixture.ended.get() == if (session.startsWith("111")) 1 else 2 }
                 }
                 await { endpoint.live.isEmpty() }
-                assertEquals(3, endpoint.legacyClosed.get())
+                assertEquals(2, endpoint.legacyClosed.get())
                 assertEquals(0, endpoint.carPlayEnded.get())
                 assertEquals(0, endpoint.carPlayMediaClosed.get())
                 assertEquals(0, endpoint.carPlayBorrowChanges.get())
@@ -165,17 +83,14 @@ class AirPlayBleDiscoverySocketTest {
         }
     }
 
-    @Test fun sameConnectionDiscoveryAndPipelinedFairPlayKeepQueuedRequestsAndPartialTail() {
+    @Test fun pipelinedFairPlayKeepsQueuedRequestsAndPartialTail() {
         ReceiverFixture().use { fixture ->
             ControlEndpoint().use { endpoint ->
                 endpoint.peer().use { peer ->
                     val third = wire("GET", "/info", mapOf("CSeq" to "3"))
                     val prefix = 13
-                    peer.write(wire("GET", "/info?txtAirPlay&txtRAOP", mapOf("X-Apple-QR" to "BT")) +
-                        wire("POST", "/fp-setup", mapOf("CSeq" to "1"), fairPlay(16)) +
+                    peer.write(wire("POST", "/fp-setup", mapOf("CSeq" to "1"), fairPlay(16)) +
                         wire("POST", "/fp-setup", mapOf("CSeq" to "2"), fairPlay(164)) + third.copyOf(prefix))
-                    val discovery = BplistCodec.decode(peer.read().body) as Map<*, *>
-                    assertEquals(fixture.receiver.displayConfig.deviceId, discovery["deviceID"])
                     assertEquals(142, peer.read().body.size)
                     assertEquals(32, peer.read().body.size)
                     peer.write(third.copyOfRange(prefix, third.size))
@@ -192,7 +107,7 @@ class AirPlayBleDiscoverySocketTest {
     }
 
     @Test fun unavailableLegacyReceiverReturns503AndClosesWithoutCarPlayLossCallbacks() {
-        val lease = ReceiverDiscoveryInfo.register { null }
+        val lease = ReceiverLegacyHandoff.register { null }
         try {
             ControlEndpoint().use { endpoint ->
                 endpoint.peer().use { peer ->
@@ -210,33 +125,10 @@ class AirPlayBleDiscoverySocketTest {
         } finally { lease.close() }
     }
 
-    @Test fun connectionCannotSwitchFromItsAdvertisedReceiverToAReplacement() {
-        ReceiverFixture().use { first ->
-            ControlEndpoint().use { endpoint ->
-                endpoint.peer().use { peer ->
-                    assertEquals("200", peer.request("GET", "/info?txtAirPlay&txtRAOP",
-                        headers = mapOf("X-Apple-QR" to "BT")).path)
-                    ReceiverFixture().use { replacement ->
-                        assertNotEquals(first.receiver.displayConfig.identity.pairingId,
-                            replacement.receiver.displayConfig.identity.pairingId)
-                        assertEquals("503", peer.request("POST", "/fp-setup", fairPlay(16)).path)
-                        assertEquals(-1, peer.socket.getInputStream().read())
-                        endpoint.peer().use { fresh ->
-                            assertEquals(142, fresh.request("POST", "/fp-setup", fairPlay(16)).body.size)
-                        }
-                    }
-                }
-                await { endpoint.live.isEmpty() }
-                assertEquals(0, endpoint.carPlayEnded.get())
-                assertEquals(0, endpoint.carPlayMediaClosed.get())
-            }
-        }
-    }
-
     @Test fun selectedCarPlayPairingAuthOrSetupNeverSwitchesToTheOrdinaryReceiver() {
         val calls = AtomicInteger()
         val config = ReceiverConfig("ordinary", "02:11:22:33:44:55", AirPlayIdentity.generate())
-        val lease = ReceiverDiscoveryInfo.register({ config }, { _, _, _ -> calls.incrementAndGet(); true })
+        val lease = ReceiverLegacyHandoff.register({ config }, { _, _, _ -> calls.incrementAndGet(); true })
         try {
             ControlEndpoint().use { endpoint ->
                 for ((path, body) in listOf(
@@ -246,8 +138,6 @@ class AirPlayBleDiscoverySocketTest {
                 )) endpoint.peer().use { peer ->
                     peer.request(if (path == "/session") "SETUP" else "POST", path, body)
                     assertTrue(peer.request("POST", "/fp-setup", fairPlay(16)).body.isEmpty())
-                    assertTrue(peer.request("GET", "/info?txtAirPlay&txtRAOP",
-                        headers = mapOf("X-Apple-QR" to "BT")).body.isEmpty())
                 }
                 await { endpoint.live.isEmpty() }
                 assertEquals(0, calls.get())
@@ -260,13 +150,11 @@ class AirPlayBleDiscoverySocketTest {
     @Test fun encryptedCarPlayControlNeverSwitchesToTheOrdinaryReceiver() {
         val calls = AtomicInteger()
         val config = ReceiverConfig("ordinary", "02:11:22:33:44:55", AirPlayIdentity.generate())
-        val lease = ReceiverDiscoveryInfo.register({ config }, { _, _, _ -> calls.incrementAndGet(); true })
+        val lease = ReceiverLegacyHandoff.register({ config }, { _, _, _ -> calls.incrementAndGet(); true })
         try {
             ControlEndpoint().use { endpoint ->
                 endpoint.peer(encrypted = true).use { peer ->
                     assertTrue(peer.request("POST", "/fp-setup", fairPlay(16)).body.isEmpty())
-                    assertTrue(peer.request("GET", "/info?txtAirPlay&txtRAOP",
-                        headers = mapOf("X-Apple-QR" to "BT")).body.isEmpty())
                 }
                 await { endpoint.live.isEmpty() }
                 assertEquals(0, calls.get())
@@ -503,51 +391,4 @@ class AirPlayBleDiscoverySocketTest {
         }
     }
 
-    private fun withSession(block: (Socket, AirPlaySession, AirPlayConfig, AirPlayIdentity) -> Unit) {
-        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
-            Socket(server.inetAddress, server.localPort).use { peer ->
-                peer.soTimeout = 2_000
-                val config = AirPlayConfig("carplay-accessory", "02:99:88:77:66:55", "02:00:00:00:00:01", "1.0",
-                    main = AirPlayDisplayConfig(800, 480))
-                val identity = AirPlayIdentity.generate()
-                val session = AirPlaySession(server.accept(), config, identity, PairingStore(), null,
-                    object : AirPlaySessionListener {}, object : AirPlayMediaHandler {})
-                session.start()
-                try { block(peer, session, config, identity) } finally { session.close() }
-            }
-        }
-    }
-
-    private fun exchange(peer: Socket, method: String, path: String, headers: Map<String, String>,
-        body: ByteArray = byteArrayOf()): RtspMessage.Request {
-        val head = buildString {
-            append("$method $path RTSP/1.0\r\n")
-            for ((key, value) in headers) append("$key: $value\r\n")
-            if (body.isNotEmpty()) append("Content-Length: ${body.size}\r\n")
-            append("\r\n")
-        }
-        peer.getOutputStream().apply { write(head.toByteArray(Charsets.US_ASCII) + body); flush() }
-        val received = ByteArrayOutputStream()
-        val buffer = ByteArray(4096)
-        while (true) {
-            val count = peer.getInputStream().read(buffer)
-            check(count >= 0) { "Control socket closed before response" }
-            received.write(buffer, 0, count)
-            RtspMessage.parseMessages(received.toByteArray()).messages.firstOrNull()?.let { return it }
-        }
-    }
-
-    private fun decodeTxt(bytes: ByteArray): Map<String, String> {
-        val result = linkedMapOf<String, String>()
-        var position = 0
-        while (position < bytes.size) {
-            val length = bytes[position++].toInt() and 0xff
-            assertTrue(length > 0 && position + length <= bytes.size)
-            val entry = bytes.copyOfRange(position, position + length).toString(Charsets.UTF_8)
-            result[entry.substringBefore('=')] = entry.substringAfter('=')
-            position += length
-        }
-        assertEquals(bytes.size, position)
-        return result
-    }
 }

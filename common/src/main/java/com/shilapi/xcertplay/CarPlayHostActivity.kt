@@ -939,6 +939,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var hotspotStatus = HotspotStatus(state = "off")
     private var diagnosticCaptureDialog: DiagnosticLogDialog? = null
     private var browserMainPage: BrowserMainSettingsMenu? = null
+    private var phoneUiMode: Int? = null
     private var browserSettingsChanges: AutoCloseable? = null
     private var browserMainState: Bundle? = null
     private var browserConnectionRequested = false
@@ -1181,6 +1182,7 @@ class CarPlayHostActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_TiPlayNative)
         super.onCreate(savedInstanceState)
+        phoneUiMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         wiredPermissionLaunchFailed = savedInstanceState?.getBoolean("wired_permission_launch_failed") == true
         locationPermissionLaunchFailed = savedInstanceState?.getBoolean("location_permission_launch_failed") == true
         restoredPermissionOrigin = savedInstanceState?.getString("browser_permission_origin")?.let { name ->
@@ -2434,6 +2436,12 @@ class CarPlayHostActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        val nextPhoneUiMode = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        if (browserMainPage != null && nextPhoneUiMode != phoneUiMode) {
+            theme.applyStyle(R.style.Theme_TiPlayNative, true)
+            browserMainPage?.refreshSystemAppearance()
+        }
+        phoneUiMode = nextPhoneUiMode
         refreshConfiguration(newConfig, ThemeModeDiagnostics.Source.CALLBACK)
         applyFullscreenMode()
         stageStatusView?.maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()

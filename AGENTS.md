@@ -65,7 +65,8 @@ archives, and [AirPlay](docs/AirPlay.md#beta61-mirror-capture) for the physical 
 Beta.59 was **0.2.20-beta.59/code101/browser v131**; its release was removed.
 The user withdrew A/B/C/D: their UI, enum, preference reader, resource keys and
 mode-only restart lifecycle are removed. Old saved B/C/D values are ignored;
-automatic browser capabilities, normal BLE discovery, identity and trust remain.
+automatic browser capabilities, identity and trust remain. AirPlay BLE discovery was
+subsequently removed at the user's request; preserve network Bonjour discovery.
 The four [architecture findings](docs/AirPlay-startup-audit.md) now have source fixes:
 process-owned receiver lease/state publication; server/page/host callback fencing;
 VPN resource retirement and callbacks outside shared locks, with an in-flight
@@ -153,7 +154,7 @@ other intent and every streams-present path retain combined-info behavior.
 Keep the NTP/event transport, one FairPlay key decryption, typed media consent,
 screen ownership and existing endpoint handoff. Do not borrow the screen early,
 send an early keyframe request or change audio or identity. Baseline capabilities remain automatic. The beta.58 comparison overrides were
-removed in beta.59; preserve browser-reported capabilities and normal BLE discovery.
+removed in beta.59; preserve browser-reported capabilities and network discovery.
 Required real-TCP regressions follow FairPlay → minimal control SETUP →
 GET /info → RECORD → type 110, preserve the NTP port/probes and deliver an actual
 encrypted frame. Fresh assertions pass, qualified by four uncaught shutdown

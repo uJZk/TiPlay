@@ -96,7 +96,6 @@ class AirPlayReceiverServiceStartupTest {
             assertFalse("returning to discovery releases both performance locks", power.held)
             val runningLease = requireNotNull(lease(running))
             assertTrue(isCurrent(runningLease))
-            assertEquals("200", brokerResponse().path)
             assertEquals("200", directOptions(running.port).path)
             assertEquals(false, field(newer, "destroyed"))
             val successorWaiting = CountDownLatch(1)
@@ -117,7 +116,6 @@ class AirPlayReceiverServiceStartupTest {
             assertEquals("200", directOptions(running.port).path)
 
             assertTrue("retired startup cannot displace the live successor lease", isCurrent(runningLease))
-            assertEquals("successor broker remains available", "200", brokerResponse().path)
             assertEquals("retired cleanup cannot overwrite successor state", "listening", AirPlayReceiverService.state)
             shadowOf(Looper.getMainLooper()).idle()
             assertFalse("late retired startup failure cannot request a stop", shadowOf(old).isStoppedBySelf)
@@ -155,20 +153,11 @@ class AirPlayReceiverServiceStartupTest {
     companion object {
         private fun field(target: Any, name: String): Any? = target.javaClass.getDeclaredField(name)
             .apply { isAccessible = true }.get(target)
-        private fun lease(receiver: ReceiverServer): Closeable? = field(receiver, "discoveryInfoLease") as? Closeable
-        private val brokerClass get() = Class.forName("com.shilapi.xcertplay.receiver.ReceiverDiscoveryInfo")
+        private fun lease(receiver: ReceiverServer): Closeable? = field(receiver, "legacyHandoffLease") as? Closeable
+        private val brokerClass get() = Class.forName("com.shilapi.xcertplay.receiver.ReceiverLegacyHandoff")
         private val broker get() = brokerClass.getField("INSTANCE").get(null)
         private fun isCurrent(lease: Closeable?): Boolean = brokerClass.getMethod("isCurrent", Closeable::class.java)
             .invoke(broker, lease) as Boolean
-        private fun brokerResponse(): RtspMessage.Request {
-            val request = RtspMessage.Request("GET", "/info?txtAirPlay&txtRAOP", "RTSP/1.0",
-                mapOf("x-apple-qr" to "BT"), byteArrayOf())
-            val response = brokerClass.getMethod("response", RtspMessage.Request::class.java)
-                .invoke(broker, request) as RtspMessage.Response
-            // Response.status=null is the production default success (200), not an error.
-            // Compare the actual encoded RTSP status, as the direct socket helper does.
-            return RtspMessage.parseMessages(RtspMessage.buildResponse(request, response)).messages.single()
-        }
         private fun directOptions(port: Int): RtspMessage.Request = Socket().use { socket ->
             socket.connect(InetSocketAddress("127.0.0.1", port), 2_000)
             socket.soTimeout = 3_000

@@ -160,7 +160,6 @@ class BrowserHelpActionIntegrationTest {
     }
     private fun assertReviewIntent(intent: Intent) {
         assertEquals(FirstUseActivity::class.java.name, intent.component?.className)
-        assertTrue(intent.getBooleanExtra(FirstUseActivity.REVIEW, false))
     }
     @Test fun helpIsAvailableInAllTransportCombinations() {
         open()

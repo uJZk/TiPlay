@@ -64,7 +64,7 @@ class ForegroundUpdateResumeTest {
     @Test fun setupAndReviewCheckAgainAfterAChangeOfLocalDay() {
         for (review in listOf(false, true)) {
             resetChecks()
-            val intent = Intent(app, FirstUseActivity::class.java).putExtra(FirstUseActivity.REVIEW, review)
+            val intent = Intent(app, FirstUseActivity::class.java)
             val controller = Robolectric.buildActivity(FirstUseActivity::class.java, intent)
             controller.get().scheduleOpenUpdateCheck = ::schedule
             try {

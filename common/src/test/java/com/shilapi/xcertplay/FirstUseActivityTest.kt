@@ -56,41 +56,44 @@ class FirstUseActivityTest {
         BrowserCarPlaySettings.saveMode(context, BrowserCarPlaySettings.Mode.USB)
     }
 
-    @Test fun firstOpenShowsChecklistAndSubsequentOpenRoutesToMain() {
+    @Test fun checklistCanBeReopenedWithoutStartingAnotherActivity() {
         val controller = Robolectric.buildActivity(FirstUseActivity::class.java).setup()
         val activity = controller.get()
         assertNull(shadowOf(activity).nextStartedActivity)
         assertPrimary(activity, R.string.onboarding_grant_missing)
         assertNull(shadowOf(activity).nextStartedActivity)
         finishSetup(controller)
-        assertEquals(CarPlayHostActivity::class.java.name, shadowOf(activity).nextStartedActivity.component?.className)
+        assertNull(shadowOf(activity).nextStartedActivity)
         assertTrue(activity.isFinishing)
         controller.pause().stop().destroy()
         val next = Robolectric.buildActivity(FirstUseActivity::class.java).setup()
-        assertTrue(next.get().isFinishing)
-        assertEquals(CarPlayHostActivity::class.java.name, shadowOf(next.get()).nextStartedActivity.component?.className)
+        assertFalse(next.get().isFinishing)
+        assertPrimary(next.get(), R.string.onboarding_grant_missing)
+        assertNull(shadowOf(next.get()).nextStartedActivity)
         next.pause().stop().destroy()
     }
 
-    @Test fun completedSetupLauncherSchedulesAnOpenCheck() {
+    @Test fun legacyCompletionDoesNotSkipTheChecklist() {
         context.getSharedPreferences("tiplay_first_use", 0).edit().putBoolean("setup_completed", true).commit()
         val calls = mutableListOf<android.content.Context>()
         val controller = Robolectric.buildActivity(FirstUseActivity::class.java)
         controller.get().scheduleOpenUpdateCheck = { calls += it }
-        controller.create()
-        assertEquals(CarPlayHostActivity::class.java.name, shadowOf(controller.get()).nextStartedActivity.component?.className)
+        controller.setup()
+        assertNull(shadowOf(controller.get()).nextStartedActivity)
+        assertFalse(controller.get().isFinishing)
+        assertPrimary(controller.get(), R.string.onboarding_grant_missing)
         assertEquals(listOf(context), calls)
-        controller.destroy()
+        controller.pause().stop().destroy()
     }
 
-    @Test fun completedSetupOpensMainWhenUpdateSchedulingFails() {
+    @Test fun checklistRemainsOpenWhenUpdateSchedulingFails() {
         context.getSharedPreferences("tiplay_first_use", 0).edit().putBoolean("setup_completed", true).commit()
         val controller = Robolectric.buildActivity(FirstUseActivity::class.java)
         controller.get().scheduleOpenUpdateCheck = { throw IllegalStateException("synthetic scheduling failure") }
-        controller.create()
-        assertEquals(CarPlayHostActivity::class.java.name, shadowOf(controller.get()).nextStartedActivity.component?.className)
-        assertTrue(controller.get().isFinishing)
-        controller.destroy()
+        controller.setup()
+        assertNull(shadowOf(controller.get()).nextStartedActivity)
+        assertFalse(controller.get().isFinishing)
+        controller.pause().stop().destroy()
     }
 
     @Test fun initialSetupReviewAndRecreationScheduleOnResume() {
@@ -105,7 +108,7 @@ class FirstUseActivityTest {
         calls.clear()
 
         val review = Robolectric.buildActivity(FirstUseActivity::class.java,
-            Intent(context, FirstUseActivity::class.java).putExtra(FirstUseActivity.REVIEW, true))
+            Intent(context, FirstUseActivity::class.java))
         review.get().scheduleOpenUpdateCheck = { calls += it }
         review.create()
         assertTrue(calls.isEmpty())
@@ -140,7 +143,8 @@ class FirstUseActivityTest {
             .any { it.text == activity.getString(R.string.choose_iphone) })
         assertNull(BrowserConnectionDraft.load(context).phoneAddress)
         finishSetup(controller)
-        assertTrue(context.getSharedPreferences("tiplay_first_use", 0).getBoolean("setup_completed", false))
+        assertTrue(activity.isFinishing)
+        assertNull(shadowOf(activity).nextStartedActivity)
         assertEquals(BrowserCarPlaySettings.Mode.WIRELESS, BrowserCarPlaySettings.mode(context))
         assertNull(BrowserConnectionDraft.load(context).phoneAddress)
         controller.pause().stop().destroy()
@@ -202,7 +206,7 @@ class FirstUseActivityTest {
         val receiverPrefs = context.getSharedPreferences("tiplay_airplay_receiver", 0)
         BrowserCarPlaySettings.setDisabled(context, true)
         receiverPrefs.edit().putBoolean("disabled", true).commit()
-        shadowOf(context).denyPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE,
+        shadowOf(context).denyPermissions(Manifest.permission.BLUETOOTH_CONNECT,
             Manifest.permission.NEARBY_WIFI_DEVICES)
         shadowOf(context.getSystemService(BluetoothManager::class.java).adapter).setEnabled(false)
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -222,10 +226,10 @@ class FirstUseActivityTest {
 
             receiverPrefs.edit().putBoolean("disabled", false).commit()
             page.refresh()
-            assertEquals(View.VISIBLE, content.findViewWithTag<View>("bluetooth_permission_row").visibility)
-            assertEquals(View.VISIBLE, nearby.visibility)
-            assertTrue(Manifest.permission.BLUETOOTH_CONNECT in page.missingRuntimePermissions())
-            assertTrue(Manifest.permission.BLUETOOTH_ADVERTISE in page.missingRuntimePermissions())
+            assertEquals(View.GONE, content.findViewWithTag<View>("bluetooth_permission_row").visibility)
+            assertEquals(View.GONE, nearby.visibility)
+            assertFalse(Manifest.permission.BLUETOOTH_CONNECT in page.missingRuntimePermissions())
+            assertFalse(Manifest.permission.BLUETOOTH_ADVERTISE in page.missingRuntimePermissions())
 
             receiverPrefs.edit().putBoolean("disabled", true).commit()
             BrowserCarPlaySettings.setDisabled(context, false)
@@ -241,7 +245,7 @@ class FirstUseActivityTest {
 
     @Test fun permanentlyDeniedBluetoothCanBeRecoveredFromChecklist() {
         BrowserCarPlaySettings.saveMode(context, BrowserCarPlaySettings.Mode.WIRELESS)
-        shadowOf(context).grantPermissions(Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.BLUETOOTH_ADVERTISE)
+        shadowOf(context).grantPermissions(Manifest.permission.NEARBY_WIFI_DEVICES)
         shadowOf(context).denyPermissions(Manifest.permission.BLUETOOTH_CONNECT)
         context.getSharedPreferences("tiplay_permission_requests", 0).edit()
             .putBoolean(Manifest.permission.BLUETOOTH_CONNECT, true).commit()
@@ -275,7 +279,7 @@ class FirstUseActivityTest {
     }
 
     @Test fun grantMissingRequestsOnlyMissingAndRefreshesAfterResult() {
-        val granted = arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.NEARBY_WIFI_DEVICES,
+        val granted = arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.NEARBY_WIFI_DEVICES,
             Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.POST_NOTIFICATIONS)
         shadowOf(context).grantPermissions(*granted)
         shadowOf(context).denyPermissions(Manifest.permission.RECORD_AUDIO)
@@ -386,7 +390,7 @@ class FirstUseActivityTest {
         clickPrimary(controller, R.string.onboarding_grant_missing)
         val requested = shadowOf(activity).lastRequestedPermission.requestedPermissions.toList()
         assertFalse(Manifest.permission.RECORD_AUDIO in requested)
-        assertTrue(Manifest.permission.BLUETOOTH_CONNECT in requested)
+        assertFalse(Manifest.permission.BLUETOOTH_CONNECT in requested)
         assertFalse(Manifest.permission.ACCESS_FINE_LOCATION in requested)
         assertFalse(Manifest.permission.ACCESS_COARSE_LOCATION in requested)
         assertFalse(views(activity.window.decorView).filterIsInstance<Button>().any {
@@ -422,7 +426,7 @@ class FirstUseActivityTest {
     }
 
     @Test fun permanentDenialOffersAppSettingsAndFinishRequiresExplicitConfirmation() {
-        val permissions = arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.NEARBY_WIFI_DEVICES,
+        val permissions = arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.NEARBY_WIFI_DEVICES,
             Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.RECORD_AUDIO)
         shadowOf(context).denyPermissions(*permissions)
@@ -476,7 +480,7 @@ class FirstUseActivityTest {
     @Test fun reviewingCompletedSetupReturnsWithoutLaunchingAnotherHost() {
         context.getSharedPreferences("tiplay_first_use", 0).edit().putBoolean("setup_completed", true).commit()
         val controller = Robolectric.buildActivity(FirstUseActivity::class.java,
-            Intent(context, FirstUseActivity::class.java).putExtra(FirstUseActivity.REVIEW, true)).setup()
+            Intent(context, FirstUseActivity::class.java)).setup()
         finishSetup(controller)
         assertTrue(controller.get().isFinishing)
         assertNull(shadowOf(controller.get()).nextStartedActivity)

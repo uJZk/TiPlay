@@ -16,8 +16,7 @@ internal object BrowserPermissionStatus {
         val permissions: List<String> get() = permissionList()
     }
 
-    fun needsNearbyDevices(context: Context) = !BrowserCarPlaySettings.disabled(context) ||
-        !AirPlayReceiverSettings.isDisabled(context)
+    fun needsNearbyDevices(context: Context) = !BrowserCarPlaySettings.disabled(context)
     private fun needsNearbyWifi(context: Context): Boolean =
         Build.VERSION.SDK_INT >= 33 && !BrowserCarPlaySettings.disabled(context) &&
             BrowserCarPlaySettings.mode(context) != BrowserCarPlaySettings.Mode.USB &&
@@ -47,7 +46,6 @@ internal object BrowserPermissionStatus {
     fun runtimeGroups(context: Context): List<Group> = buildList {
         if (Build.VERSION.SDK_INT >= 31) add(Group(R.string.nearby_devices, { buildList {
             add(Manifest.permission.BLUETOOTH_CONNECT)
-            if (!AirPlayReceiverSettings.isDisabled(context)) add(Manifest.permission.BLUETOOTH_ADVERTISE)
             if (needsNearbyWifi(context)) add(Manifest.permission.NEARBY_WIFI_DEVICES)
         } }, { needsNearbyDevices(context) }))
         add(Group(R.string.settings_permission_microphone, listOf(Manifest.permission.RECORD_AUDIO),

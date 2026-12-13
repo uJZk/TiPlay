@@ -63,7 +63,7 @@ class A2uiFirstUsePrimaryActionTest {
     private var controller: ActivityController<FirstUseActivity>? = null
     private val activity get() = requireNotNull(controller).get()
     private val history get() = context.getSharedPreferences("tiplay_permission_requests", 0)
-    private val completed get() = context.getSharedPreferences("tiplay_first_use", 0).getBoolean("setup_completed", false)
+    private val completed get() = activity.isFinishing
 
     @Before fun setup() {
         AppLocale.save(context, AppLocale.SYSTEM)
@@ -415,7 +415,7 @@ class A2uiFirstUsePrimaryActionTest {
             gate.release.complete(Unit)
             await { gate.processed.get() == 1 }
             assertNull(shadowOf(oldActivity).lastRequestedPermission)
-            assertFalse(completed)
+            assertFalse(oldActivity.isFinishing)
         } finally { gate.release.complete(Unit) }
     }
 

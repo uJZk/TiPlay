@@ -51,7 +51,7 @@ class A2uiFirstUseNearbyTest {
     private val actionTag = "onboarding-nearby-action"
     private val resultTag = "nearby-permission-result"
     private val connect = Manifest.permission.BLUETOOTH_CONNECT
-    private val advertise = Manifest.permission.BLUETOOTH_ADVERTISE
+    private val nearbyWifi = Manifest.permission.NEARBY_WIFI_DEVICES
 
     @Before fun setup() {
         for (name in listOf("tiplay_first_use", "xcertplay_airplay", "tiplay_carplay", "diplay",
@@ -59,9 +59,11 @@ class A2uiFirstUseNearbyTest {
             app.getSharedPreferences(name, 0).edit().clear().commit()
         }
         BrowserCarPlaySettings.setDisabled(app, false)
-        BrowserCarPlaySettings.saveMode(app, BrowserCarPlaySettings.Mode.USB)
+        BrowserCarPlaySettings.saveMode(app, BrowserCarPlaySettings.Mode.WIRELESS)
+        AirPlayPersistence.saveWirelessHotspotMode(app, WirelessHotspotMode.WIFI_P2P)
         BrowserLocationSettings.setDisabled(app, false)
-        shadowOf(app).denyPermissions(connect, advertise)
+        shadowOf(app).denyPermissions(connect)
+        if (Build.VERSION.SDK_INT >= 33) shadowOf(app).denyPermissions(nearbyWifi)
     }
 
     @After fun cleanup() {
@@ -127,7 +129,7 @@ class A2uiFirstUseNearbyTest {
     }
 
     @Test fun partialResultIsReadFromSystemAndShownBelowNearbyAction() {
-        assertEquals(listOf(connect, advertise), nearbyPermissions())
+        assertEquals(listOf(connect, nearbyWifi), nearbyPermissions())
         open()
         revealAndClick()
         await { shadowOf(activity).lastRequestedPermission != null }
@@ -138,7 +140,7 @@ class A2uiFirstUseNearbyTest {
         assertEquals(0, count("notification-permission-error"))
         assertTrue(BrowserPermissionStatus.missingLabels(activity).contains(R.string.nearby_devices))
         assertTrue(app.getSharedPreferences("tiplay_permission_requests", 0).getBoolean(connect, false))
-        assertTrue(app.getSharedPreferences("tiplay_permission_requests", 0).getBoolean(advertise, false))
+        assertTrue(app.getSharedPreferences("tiplay_permission_requests", 0).getBoolean(nearbyWifi, false))
     }
 
     @Test fun completeGrantRemovesNearbyFromMissing() {
@@ -154,7 +156,7 @@ class A2uiFirstUseNearbyTest {
         BrowserCarPlaySettings.saveMode(app, BrowserCarPlaySettings.Mode.WIRELESS)
         AirPlayPersistence.saveWirelessHotspotMode(app, WirelessHotspotMode.WIFI_P2P)
         if (Build.VERSION.SDK_INT >= 33) shadowOf(app).denyPermissions(Manifest.permission.NEARBY_WIFI_DEVICES)
-        val expected = mutableSetOf(connect, advertise)
+        val expected = mutableSetOf(connect)
         if (Build.VERSION.SDK_INT >= 33) expected += Manifest.permission.NEARBY_WIFI_DEVICES
         assertEquals(expected, nearbyPermissions().toSet())
         open()
@@ -216,7 +218,7 @@ class A2uiFirstUseNearbyTest {
 
     @Test fun unavailableSettingsReportsAtNearbyAndRetryDoesNotPretendGrant() {
         app.getSharedPreferences("tiplay_permission_requests", 0).edit()
-            .putBoolean(connect, true).putBoolean(advertise, true).commit()
+            .putBoolean(connect, true).putBoolean(nearbyWifi, true).commit()
         val attempts = CopyOnWriteArrayList<String?>()
         var fail = true
         open { host -> host.openPermissionSettings = { intent ->
@@ -235,7 +237,7 @@ class A2uiFirstUseNearbyTest {
 
     @Test fun settingsReturnReportsOnlyActualPermissionChange() {
         app.getSharedPreferences("tiplay_permission_requests", 0).edit()
-            .putBoolean(connect, true).putBoolean(advertise, true).commit()
+            .putBoolean(connect, true).putBoolean(nearbyWifi, true).commit()
         val attempts = CopyOnWriteArrayList<String?>()
         open { host -> host.openPermissionSettings = { attempts += it.action } }
         revealAndClick()
@@ -274,7 +276,7 @@ class A2uiFirstUseNearbyTest {
             revealAndClick()
             await { held.entered.isCompleted }
             compose.runOnUiThread {
-                app.getSharedPreferences("tiplay_airplay_receiver", 0).edit().putBoolean("disabled", true).commit()
+                BrowserCarPlaySettings.saveMode(app, BrowserCarPlaySettings.Mode.USB)
                 ReflectionHelpers.callInstanceMethod<Unit>(activity, "refresh")
             }
             assertEquals(listOf(connect), nearbyPermissions())
@@ -292,7 +294,7 @@ class A2uiFirstUseNearbyTest {
         revealAndClick()
         await { shadowOf(activity).lastRequestedPermission != null }
         compose.runOnUiThread {
-            app.getSharedPreferences("tiplay_airplay_receiver", 0).edit().putBoolean("disabled", true).commit()
+            BrowserCarPlaySettings.saveMode(app, BrowserCarPlaySettings.Mode.USB)
             ReflectionHelpers.callInstanceMethod<Unit>(activity, "refresh")
         }
         completeRequest(setOf(connect))
@@ -300,14 +302,14 @@ class A2uiFirstUseNearbyTest {
     }
     @Test fun changedNearbyGroupDoesNotClaimOldSettingsResult() {
         app.getSharedPreferences("tiplay_permission_requests", 0).edit()
-            .putBoolean(connect, true).putBoolean(advertise, true).commit()
+            .putBoolean(connect, true).putBoolean(nearbyWifi, true).commit()
         val attempts = CopyOnWriteArrayList<String?>()
         open { host -> host.openPermissionSettings = { attempts += it.action } }
         revealAndClick()
         await { attempts.size == 1 }
         compose.runOnUiThread {
             requireNotNull(controller).pause()
-            AirPlayReceiverSettings.setDisabled(app, true)
+            BrowserCarPlaySettings.saveMode(app, BrowserCarPlaySettings.Mode.USB)
             shadowOf(app).grantPermissions(connect)
             requireNotNull(controller).resume().windowFocusChanged(true)
         }

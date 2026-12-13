@@ -107,8 +107,8 @@ class DiPlaySessionService : Service() {
         super.onDestroy()
     }
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // The launcher removes its empty task after opening the separate CarPlay task.
-        // That cleanup is not a request to disconnect the session owned by that task.
+        // An old installation can still have the former checklist launcher task in Recents.
+        // Removing that legacy task is not a request to disconnect the host session.
         if (rootIntent?.component?.className == FirstUseActivity::class.java.name) return
         releaseSessionLocks()
         // BYD's recents force-stops the package ~10 ms after removing the task: end guidance first.

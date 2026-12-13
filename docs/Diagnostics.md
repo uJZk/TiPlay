@@ -9,7 +9,8 @@ include phone/APK versions and connection mode. Keep credentials/captures outsid
 
 Beta.62 allows normal display timeout. CarPlay waits for an active
 control session and the AirPlay receiver waits for media before acquiring CPU
-and low-latency Wi-Fi locks. Enabled AirPlay discovery still uses multicast and BLE.
+and low-latency Wi-Fi locks. Enabled AirPlay network discovery uses multicast;
+the retired AirPlay Bluetooth beacon is no longer advertised.
 
 Standard reports include an `ANDROID_POWER` sample at export. CPU and Wi-Fi
 lock transitions also log samples with the owning service name. For an unplugged

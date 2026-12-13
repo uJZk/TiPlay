@@ -45,7 +45,7 @@ class A2uiFirstUseContinueTest {
     private val context get() = RuntimeEnvironment.getApplication()
     private var controller: ActivityController<FirstUseActivity>? = null
     private val activity get() = requireNotNull(controller).get()
-    private val completed get() = context.getSharedPreferences("tiplay_first_use", 0).getBoolean("setup_completed", false)
+    private val completed get() = activity.isFinishing
 
     @Before fun setup() {
         AppLocale.save(context, AppLocale.SYSTEM)

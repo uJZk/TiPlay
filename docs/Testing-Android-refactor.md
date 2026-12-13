@@ -2,6 +2,18 @@
 
 See [Testing](Testing.md) for the required checks and release evidence; pending device work is in [Todo](Todo.md).
 
+After removing AirPlay Bluetooth discovery, the local shared test suite passed
+2,926 tests with no failures or skips, including the retained network receiver
+handoff and CarPlay isolation cases. The launcher manifest check and public-tree,
+release-draft, native-symbol and site-deployment checks passed locally. These
+checks do not establish real-device discovery, permissions or visual appearance.
+An initial phone-focused run passed 124 permission checklist, receiver service,
+about and permission-status tests; subsequent appearance adjustments require
+their own validation. A later focused run passed the new phone theme refresh,
+the about page, both service task suites and all 17 hotspot editor cases. It
+also found one checklist fixture accessing a destroyed Activity; its assertion
+was corrected and needs the final full-suite rerun.
+
 For the beta.68 settings-feedback changes, a focused final run passed 44 copy
 and boot-feedback cases, including a simulated system overlay taking focus after
 copy. An earlier 96-case focused run covered page hints, diagnostic results and

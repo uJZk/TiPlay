@@ -26,7 +26,7 @@ internal class AirPlayReceiverServiceAuthority {
 
         fun isCurrent(): Boolean = active
 
-        /** The callback installs only ReceiverDiscoveryInfo's atomic lease, never a network resource. */
+        /** The callback installs only ReceiverLegacyHandoff's atomic lease, never a network resource. */
         fun publishDiscovery(register: () -> Closeable): Closeable? = synchronized(monitor) {
             if (!active || current !== this) return@synchronized null
             discovery?.close()

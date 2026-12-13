@@ -30,7 +30,7 @@ class BrowserPermissionStatusTest {
         AirPlayPersistence.saveWirelessHotspotMode(context, WirelessHotspotMode.MANUAL)
         BrowserCarPlayAudioSettings.saveDisabled(context, false)
         BrowserLocationSettings.setDisabled(context, false)
-        shadowOf(context).denyPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE,
+        shadowOf(context).denyPermissions(Manifest.permission.BLUETOOTH_CONNECT,
             Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.RECORD_AUDIO,
             Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.POST_NOTIFICATIONS)
@@ -63,11 +63,11 @@ class BrowserPermissionStatusTest {
         assertFalse(R.string.onboarding_usb_vpn in missing)
     }
 
-    @Test fun disabledCarPlayDoesNotRequireMicrophoneButKeepsSharedPermissions() {
+    @Test fun disabledCarPlayDoesNotRequireItsMicrophoneOrBluetoothPermissions() {
         BrowserCarPlaySettings.setDisabled(context, true)
         var missing = BrowserPermissionStatus.missingLabels(context)
         assertFalse(R.string.settings_permission_microphone in missing)
-        assertTrue(R.string.nearby_devices in missing)
+        assertFalse(R.string.nearby_devices in missing)
         assertFalse(R.string.settings_permission_location in missing)
         BrowserCarPlaySettings.setDisabled(context, false)
         missing = BrowserPermissionStatus.missingLabels(context)
@@ -112,7 +112,7 @@ class BrowserPermissionStatusTest {
         assertFalse(R.string.onboarding_usb_vpn in BrowserPermissionStatus.missingLabels(context))
     }
 
-    @Test fun nearbyPermissionsFollowBothReceiversAndRefreshTheirLiveContents() {
+    @Test fun nearbyPermissionsFollowCarPlayAndRefreshTheirLiveContents() {
         BrowserCarPlaySettings.setDisabled(context, true)
         context.getSharedPreferences("tiplay_airplay_receiver", 0).edit().putBoolean("disabled", true).commit()
         val nearby = BrowserPermissionStatus.runtimeGroups(context).single { it.label == R.string.nearby_devices }
@@ -121,11 +121,11 @@ class BrowserPermissionStatusTest {
         for ((carPlay, airPlay) in listOf(false to true, true to false, true to true)) {
             BrowserCarPlaySettings.setDisabled(context, !carPlay)
             context.getSharedPreferences("tiplay_airplay_receiver", 0).edit().putBoolean("disabled", !airPlay).commit()
-            assertTrue(nearby.enabled())
-            assertTrue(R.string.nearby_devices in BrowserPermissionStatus.missingLabels(context))
+            assertEquals(carPlay, nearby.enabled())
+            assertEquals(carPlay, R.string.nearby_devices in BrowserPermissionStatus.missingLabels(context))
             assertTrue(Manifest.permission.BLUETOOTH_CONNECT in nearby.permissions)
             assertFalse(Manifest.permission.NEARBY_WIFI_DEVICES in nearby.permissions)
-            assertEquals(airPlay, Manifest.permission.BLUETOOTH_ADVERTISE in nearby.permissions)
+            assertFalse(Manifest.permission.BLUETOOTH_ADVERTISE in nearby.permissions)
         }
         BrowserCarPlaySettings.setDisabled(context, true)
         context.getSharedPreferences("tiplay_airplay_receiver", 0).edit().putBoolean("disabled", true).commit()
@@ -133,7 +133,7 @@ class BrowserPermissionStatusTest {
     }
 
     @Test fun nearbyWifiTracksWirelessApiUseAcrossReceiverModesAndSources() {
-        shadowOf(context).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE)
+        shadowOf(context).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT)
         shadowOf(context).denyPermissions(Manifest.permission.NEARBY_WIFI_DEVICES)
         val nearby = BrowserPermissionStatus.runtimeGroups(context).single { it.label == R.string.nearby_devices }
         for (carPlay in listOf(false, true)) for (airPlay in listOf(false, true)) {
@@ -146,7 +146,7 @@ class BrowserPermissionStatusTest {
                 val expected = carPlay && mode != BrowserCarPlaySettings.Mode.USB && source == WirelessHotspotMode.WIFI_P2P
                 assertEquals(expected, Manifest.permission.NEARBY_WIFI_DEVICES in nearby.permissions)
                 assertEquals(expected, R.string.nearby_devices in BrowserPermissionStatus.missingLabels(context))
-                assertEquals(carPlay || airPlay, nearby.enabled())
+                assertEquals(carPlay, nearby.enabled())
             }
         }
     }
@@ -200,9 +200,10 @@ class BrowserPermissionStatusTest {
         }
     }
 
-    @Test fun airPlayBeaconGrantIsRequestedOnlyWhenAirPlayIsEnabled() {
-        assertTrue(Manifest.permission.BLUETOOTH_ADVERTISE in BrowserPermissionStatus.runtimeGroups(context).flatMap { it.permissions })
-        context.getSharedPreferences("tiplay_airplay_receiver", 0).edit().putBoolean("disabled", true).commit()
-        assertFalse(Manifest.permission.BLUETOOTH_ADVERTISE in BrowserPermissionStatus.runtimeGroups(context).flatMap { it.permissions })
+    @Test fun airPlayDoesNotRequestBluetoothAdvertising() {
+        for (disabled in listOf(false, true)) {
+            context.getSharedPreferences("tiplay_airplay_receiver", 0).edit().putBoolean("disabled", disabled).commit()
+            assertFalse(Manifest.permission.BLUETOOTH_ADVERTISE in BrowserPermissionStatus.runtimeGroups(context).flatMap { it.permissions })
+        }
     }
 }

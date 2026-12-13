@@ -80,8 +80,8 @@ class ReceiverServer(@Volatile private var config: ReceiverConfig, private val l
     }
 
     private val closed = AtomicBoolean(false)
-    private val discoveryLifecycle = Any()
-    private var discoveryInfoLease: Closeable? = null
+    private val legacyHandoffLifecycle = Any()
+    private var legacyHandoffLease: Closeable? = null
     private val server = ServerSocket()
     private val sockets = ConcurrentHashMap.newKeySet<Socket>()
     private val slots = Semaphore(12)
@@ -148,8 +148,8 @@ class ReceiverServer(@Volatile private var config: ReceiverConfig, private val l
 
     fun start(): Int = start { register -> register() }
 
-    /** Bind outside the caller's publication authority, then atomically install the discovery lease. */
-    fun start(publishDiscovery: (() -> Closeable) -> Closeable?): Int {
+    /** Bind outside the caller's publication authority, then atomically install the handoff lease. */
+    fun start(publishHandoff: (() -> Closeable) -> Closeable?): Int {
         check(!closed.get()) { "Receiver is closed" }
         server.reuseAddress = true
         server.bind(InetSocketAddress(InetAddress.getByName("::"), 0))
@@ -169,14 +169,14 @@ class ReceiverServer(@Volatile private var config: ReceiverConfig, private val l
                 if (!closed.get()) listener.status("failed")
             }
         }, "tiplay-airplay-listener").apply { isDaemon = true; start() }
-        synchronized(discoveryLifecycle) {
+        synchronized(legacyHandoffLifecycle) {
             check(!closed.get()) { "Receiver is closed" }
-            discoveryInfoLease = publishDiscovery {
-                ReceiverDiscoveryInfo.register(
+            legacyHandoffLease = publishHandoff {
+                ReceiverLegacyHandoff.register(
                     { if (closed.get()) null else displayConfig }, ::serveLegacyConnection,
                 )
             }
-            check(discoveryInfoLease != null) { "Receiver retired before discovery publication" }
+            check(legacyHandoffLease != null) { "Receiver retired before handoff publication" }
         }
         return port
     }
@@ -184,14 +184,14 @@ class ReceiverServer(@Volatile private var config: ReceiverConfig, private val l
     /** Adopt the original main-listener connection without changing its peer or buffered bytes. */
     internal fun serveLegacyConnection(socket: Socket, input: InputStream,
                                        initialRequests: List<RtspMessage.Request>): Boolean {
-        synchronized(discoveryLifecycle) {
-            val lease = discoveryInfoLease
-            if (closed.get() || !ReceiverDiscoveryInfo.isCurrent(lease) || !slots.tryAcquire()) return false
+        synchronized(legacyHandoffLifecycle) {
+            val lease = legacyHandoffLease
+            if (closed.get() || !ReceiverLegacyHandoff.isCurrent(lease) || !slots.tryAcquire()) return false
             if (!sockets.add(socket)) {
                 slots.release()
                 return false
             }
-            if (closed.get() || !ReceiverDiscoveryInfo.isCurrent(lease)) {
+            if (closed.get() || !ReceiverLegacyHandoff.isCurrent(lease)) {
                 sockets.remove(socket)
                 slots.release()
                 return false
@@ -211,8 +211,8 @@ class ReceiverServer(@Volatile private var config: ReceiverConfig, private val l
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        val discovery = synchronized(discoveryLifecycle) { discoveryInfoLease.also { discoveryInfoLease = null } }
-        discovery?.close()
+        val handoff = synchronized(legacyHandoffLifecycle) { legacyHandoffLease.also { legacyHandoffLease = null } }
+        handoff?.close()
         maintenance.shutdownNow()
         remoteCommands.shutdownNow()
         dacpDiscovery.close()

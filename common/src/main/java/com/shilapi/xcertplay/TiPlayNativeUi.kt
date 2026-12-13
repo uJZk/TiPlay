@@ -14,6 +14,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.doOnAttach
+import androidx.compose.ui.platform.ComposeView
 
 /** Native phone widgets, with safe window bounds independent of upstream projection UI. */
 internal class TiPlayNativeUi(private val context: Context) {
@@ -69,6 +70,41 @@ internal class TiPlayNativeUi(private val context: Context) {
     }
 
     fun showDialog(dialog: AlertDialog) { dialog.show() }
+
+    /** Recolor existing phone controls without replacing their values, listeners or Compose state. */
+    fun refreshColors(view: View) {
+        if (view is ComposeView) return
+        if (view is ScrollView) view.setBackgroundColor(background)
+        when (view) {
+            is EditText -> updateTextColors(view, EditText(context))
+            is Switch -> {
+                val native = Switch(context)
+                updateTextColors(view, native)
+                view.thumbTintList = native.thumbTintList
+                view.trackTintList = native.trackTintList
+            }
+            is Button -> {
+                val native = Button(context)
+                updateTextColors(view, native)
+                val padding = intArrayOf(view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom)
+                val minHeight = view.minHeight
+                val minWidth = view.minWidth
+                view.background = native.background
+                view.backgroundTintList = native.backgroundTintList
+                view.setPadding(padding[0], padding[1], padding[2], padding[3])
+                view.minHeight = minHeight
+                view.minWidth = minWidth
+            }
+            is TextView -> updateTextColors(view, label("", view.tag == TextRole.HEADING))
+        }
+        if (view is ViewGroup) for (i in 0 until view.childCount) refreshColors(view.getChildAt(i))
+    }
+
+    private fun updateTextColors(target: TextView, native: TextView) {
+        target.setTextColor(native.textColors)
+        target.setHintTextColor(native.hintTextColors)
+        target.setLinkTextColor(native.linkTextColors)
+    }
 
     /** Strip inherited custom appearances while retaining the shared widgets' values and actions. */
     fun styleTree(view: View) {

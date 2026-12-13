@@ -28,14 +28,8 @@ internal class FirstUseScrollView(context: Context) : ScrollView(context) {
     }
 }
 
-/** Check current Android permissions before handing over to the receiver host. */
+/** Permission checklist opened explicitly from phone settings. */
 class FirstUseActivity : ComponentActivity() {
-    companion object {
-        const val REVIEW = "review_first_use"
-        private const val PREFS = "tiplay_first_use"
-        private const val COMPLETED = "setup_completed"
-    }
-
     internal var scheduleOpenUpdateCheck: (Context) -> Unit = BackgroundUpdateScheduler::schedule
     internal var permissionSummaryProcessorFactory: (androidx.a2ui.compose.ui.A2uiCatalog) ->
         androidx.a2ui.model.processor.A2uiMessageProcessor = { catalog ->
@@ -103,7 +97,6 @@ class FirstUseActivity : ComponentActivity() {
         androidx.a2ui.compose.ui.A2uiMessageProcessor(catalogs = listOf(catalog), interceptors = listOf(interceptor))
     }
     internal var notificationDispatchObserved: () -> Unit = {}
-    private val reviewing get() = intent.getBooleanExtra(REVIEW, false)
     private var permissions: BrowserPermissionsPage? = null
     private var permissionStatus: A2uiPermissionSummaryView? = null
     private var primaryAction: A2uiFirstUsePrimaryActionView? = null
@@ -145,12 +138,6 @@ class FirstUseActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_TiPlayNative)
         super.onCreate(savedInstanceState)
-        if (!reviewing && getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(COMPLETED, false)) {
-            // This launcher finishes before onResume; schedule before the fast redirect.
-            BackgroundUpdateScheduler.scheduleSafely(applicationContext, scheduleOpenUpdateCheck)
-            openMain()
-            return
-        }
         BrowserSettingsPolicy.activate(this)
         render()
     }
@@ -389,15 +376,7 @@ class FirstUseActivity : ComponentActivity() {
     private fun completeSetup() {
         if (setupCompleted || isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         setupCompleted = true
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(COMPLETED, true).apply()
         BrowserSettingsChanges.apply(this)
-        if (reviewing) finish() else openMain()
-    }
-
-    private fun openMain() {
-        startActivity(CarPlaySettingsNavigation.mainIntent(this))
-        // The singleTask host has a separate affinity. Finishing its launcher root alone
-        // leaves an empty, black task card on some Android launchers.
-        if (isTaskRoot) finishAndRemoveTask() else finish()
+        finish()
     }
 }

@@ -53,7 +53,6 @@ class AirPlayReceiverService : Service() {
     private var mirrorAudioFormat: ReceiverMirrorAudioFormat? = null
     private var mirrorAudioFailedFormat: ReceiverMirrorAudioFormat? = null // guarded by displayLock
     private var discovery: ReceiverBonjour? = null // worker only
-    private var bluetoothDiscovery: AirPlayBluetoothDiscovery? = null // worker only
     @Volatile private var destroyed = false
     private val receiverInstance = receiverInstances.incrementAndGet()
     private var lastAppliedProfile: String? = null // worker only
@@ -493,10 +492,6 @@ class AirPlayReceiverService : Service() {
         try {
             server?.updateAudioFormats(TeslaBrowserLink.audioCapabilities()?.formats ?: 0L)
             server?.displayConfig?.let { current ->
-                if (bluetoothDiscovery == null) {
-                    bluetoothDiscovery = AirPlayBluetoothDiscovery(this, ::logReceiverDiagnostic)
-                }
-                bluetoothDiscovery?.refresh(current.txt.toSortedMap().toString())
                 logAppliedProfile(current, "updated")
             }
             val advertised = discovery?.refresh(::updateMulticastLock) == true
@@ -528,7 +523,6 @@ class AirPlayReceiverService : Service() {
         worker.execute {
             server?.close()
             server = null
-            bluetoothDiscovery?.close(); bluetoothDiscovery = null
             discovery?.close(); discovery = null
             finishState(this@AirPlayReceiverService, retired)
         }
@@ -537,7 +531,7 @@ class AirPlayReceiverService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // The launcher removes its empty handoff task while the host task still owns the receiver.
+        // An old installation can still have the former checklist launcher task in Recents.
         if (rootIntent?.component?.className == FirstUseActivity::class.java.name) return
         stopSelf()
     }

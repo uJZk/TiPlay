@@ -4,7 +4,7 @@ import com.shilapi.xcertplay.airplay.BplistCodec
 import com.shilapi.xcertplay.airplay.RtspMessage
 import java.io.ByteArrayOutputStream
 
-/** Bonjour, BLE-style TXT queries and legacy RTSP /info use the same profile. */
+/** Bonjour and ordinary RTSP /info use the same receiver profile. */
 internal object ReceiverInfoProtocol {
     /** Full /info and combined control SETUP always describe the same current receiver profile. */
     fun fullInfo(config: ReceiverConfig): Map<String, Any?> = config.info()
