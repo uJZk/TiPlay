@@ -195,6 +195,20 @@ libraries, so their source-line crash symbolization is unavailable. The first
 beta.67 signed build stopped at this gate before artifact creation; this specific
 third-party upgrade is reviewed here, and unknown or changed bytes still fail it.
 
+<a id="beta68-release"></a>
+### Beta.68 release
+
+Beta.68 is **0.2.20-beta.68/code110**, built from
+`971354f3be4507a3722feebb1707817bc2110644`. It removes AirPlay Bluetooth
+discovery and updates phone feedback, About and system-theme handling.
+[Android checks](https://github.com/uJZk/TiPlay/actions/runs/49093827803)
+passed on the second attempt after a Robolectric dependency-fetch failure;
+the [signed build](https://github.com/uJZk/TiPlay/actions/runs/49093840055)
+and [public prerelease](https://github.com/uJZk/TiPlay/releases/tag/v0.2.20-beta.68)
+completed. APK SHA-256:
+`3130ab859ae4de5c30c575b574a8da489d0bb48fa1a0c34264fae2d78e4c8735`;
+Signer matches prior release. Device acceptance pending.
+
 <a id="beta66-release"></a>
 ### Beta.66 release
 
@@ -287,38 +301,18 @@ public checksum file and beta.60 site version were checked. These checks do not
 establish physical first-attempt AirPlay, vehicle audio or microphone behavior.
 
 At the user's request, 67 earlier releases and symbol drafts were removed; Git
-tags remain. This also removed the producer symbol drafts required by
-`scripts/archive_native_symbols.py`, so the next signed workflow will fail its
-symbol archive job until the referenced WebRTC and RTC-audio producer drafts are
-restored and verified. The session retained a hash-verified `TiPlay-symbol-backup`
-directory in its workspace, including metadata, indexes and archives for 26 drafts;
-it is workspace-local and may not persist. Restore the referenced drafts with their
-original tags, matching indexes and ZIPs before the next release; do not make private
-symbol archives public. If the backup is unavailable, recover matching producer
-archives from their original build provenance instead. Earlier release links in
-historical records no longer imply downloadable assets.
+tags remain. The required producer symbol archives were subsequently restored
+and verified for beta.61. Older release links may no longer have assets.
 
 <a id="beta30-release"></a>
 
 ## Beta.30 release
 
-Beta.30/code72/browser v105 was published from
-`964d176baba161e369c0696f0abe3c1078b22d26`. Its
-[frozen release record](https://github.com/uJZk/TiPlay/blob/68ba158f0b4d0dc7995b36ffaf1e6feac781e07f/docs/Build.md#beta30-release)
-retains rate settings, artifact hashes, source checks and signed run `40471221589`,
-with independently matched public assets. The 2,500 shared/617 browser checks and
-signed packaging belong to that source; full Android CI was waived.
-
-The actual Android AAR control reproduced bitrate collapse after replacement when
-video owned the inactive BUNDLE anchor. Application-first local priming and retired
-transceiver cleanup restored all 2,400 original AUs in a 40-second replacement run,
-with six DataChannels and thirteen control roundtrips. Counting-decoder/RTP results
-do not establish pictures, vehicle throughput or timing. Real Chromium verified
-SDP lifecycle; its managed UDP policy still blocked browser transport. Production
-contracts remain in [desktop RTP integration](Testing.md#desktop-rtp-integration).
-The separate URL path gained bounded IO-worker HLS failure evidence; Chromium
-MP4/HLS/Canvas/audio checks passed, while the reported device's metadata-open failure
-remained unresolved. These controls do not prove vehicle URL recovery.
+Beta.30/code72/browser v105 was published from `964d176baba161e369c0696f0abe3c1078b22d26`.
+Its [frozen record](https://github.com/uJZk/TiPlay/blob/68ba158f0b4d0dc7995b36ffaf1e6feac781e07f/docs/Build.md#beta30-release)
+retains the artifact hashes, source checks, signed build and qualifications. Its
+automated transport results do not establish vehicle playback or URL recovery;
+current contracts are in [desktop RTP integration](Testing.md#desktop-rtp-integration).
 
 <a id="beta29-release"></a>
 

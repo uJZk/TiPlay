@@ -2,22 +2,18 @@
 
 See [Testing](Testing.md) for the required checks and release evidence; pending device work is in [Todo](Todo.md).
 
-After removing AirPlay Bluetooth discovery, the local shared test suite passed
-2,926 tests with no failures or skips, including the retained network receiver
-handoff and CarPlay isolation cases. The launcher manifest check and public-tree,
-release-draft, native-symbol and site-deployment checks passed locally. These
-checks do not establish real-device discovery, permissions or visual appearance.
-An initial phone-focused run passed 124 permission checklist, receiver service,
-about and permission-status tests; subsequent appearance adjustments require
-their own validation. A later focused run passed the new phone theme refresh,
-the about page, both service task suites and all 17 hotspot editor cases. It
-also found one checklist fixture accessing a destroyed Activity; its assertion
-was corrected and needs the final full-suite rerun.
-The corrected destroyed-Activity assertion passed on rerun. A full run then
-exposed a narrow-screen about test that assumed the update channel was visible
-at the page top; the redesigned introduction requires a short scroll. Both
-manual-download companion cases passed after exercising routed wheel scrolling
-to the channel, but the interrupted full run still needs to be repeated.
+For beta.68 commit `971354f3`, [remote CI run 49093827803](https://github.com/uJZk/TiPlay/actions/runs/49093827803)
+passed its Android unit tests, lint, Debug assemblies, browser tests, native audio
+checks and WASM reproduction on its second attempt; the first attempt failed
+while fetching Robolectric dependencies. The [signed build](https://github.com/uJZk/TiPlay/actions/runs/49093840055)
+and published release are recorded in [Build](Build.md#beta68-release).
+Locally, the shared suite passed 2,926 tests, phone-focused runs covered the
+permission checklist, About, theme refresh and hotspot editor, and the corrected
+narrow-screen update-channel and destroyed-Activity cases passed. A subsequent
+local full run encountered a help-button fixture layout race and was interrupted
+when the environment disconnected; remote CI subsequently passed on the same
+commit. These checks do not establish physical discovery, permissions, focus,
+appearance or device interoperability.
 
 For the beta.68 settings-feedback changes, a focused final run passed 44 copy
 and boot-feedback cases, including a simulated system overlay taking focus after
